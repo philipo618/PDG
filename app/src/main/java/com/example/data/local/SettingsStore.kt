@@ -36,6 +36,12 @@ enum class AppLanguage(val label: String) {
     KISWAHILI("Kiswahili")
 }
 
+enum class WeatherMode(val labelEn: String, val labelSw: String) {
+    CLEAR("Clear Sky", "Anga Safi"),
+    CLOUDY("Overcast", "Mawingu"),
+    LIGHT_RAIN("Light Rain", "Mvua Nyepesi")
+}
+
 data class GameSettings(
     val steeringMode: SteeringMode = SteeringMode.BUTTONS,
     val steeringSensitivity: Float = 1.0f,
@@ -47,7 +53,8 @@ data class GameSettings(
     val soundEnabled: Boolean = true,
     val showMinimap: Boolean = true,
     val autoAccelerate: Boolean = false,
-    val language: AppLanguage = AppLanguage.ENGLISH
+    val language: AppLanguage = AppLanguage.ENGLISH,
+    val weatherMode: WeatherMode = WeatherMode.CLEAR
 )
 
 class SettingsStore(private val context: Context) {
@@ -63,6 +70,7 @@ class SettingsStore(private val context: Context) {
         val SHOW_MINIMAP = booleanPreferencesKey("show_minimap")
         val AUTO_ACCELERATE = booleanPreferencesKey("auto_accelerate")
         val LANGUAGE = stringPreferencesKey("language")
+        val WEATHER_MODE = stringPreferencesKey("weather_mode")
     }
 
     val settingsFlow: Flow<GameSettings> = context.dataStore.data.map { prefs ->
@@ -81,7 +89,9 @@ class SettingsStore(private val context: Context) {
             showMinimap = prefs[Keys.SHOW_MINIMAP] ?: true,
             autoAccelerate = prefs[Keys.AUTO_ACCELERATE] ?: false,
             language = prefs[Keys.LANGUAGE]?.let { runCatching { AppLanguage.valueOf(it) }.getOrNull() }
-                ?: AppLanguage.ENGLISH
+                ?: AppLanguage.ENGLISH,
+            weatherMode = prefs[Keys.WEATHER_MODE]?.let { runCatching { WeatherMode.valueOf(it) }.getOrNull() }
+                ?: WeatherMode.CLEAR
         )
     }
 
@@ -98,11 +108,16 @@ class SettingsStore(private val context: Context) {
             prefs[Keys.SHOW_MINIMAP] = settings.showMinimap
             prefs[Keys.AUTO_ACCELERATE] = settings.autoAccelerate
             prefs[Keys.LANGUAGE] = settings.language.name
+            prefs[Keys.WEATHER_MODE] = settings.weatherMode.name
         }
     }
 
     suspend fun setCameraMode(mode: CameraViewMode) {
         context.dataStore.edit { it[Keys.CAMERA_MODE] = mode.name }
+    }
+
+    suspend fun setWeatherMode(mode: WeatherMode) {
+        context.dataStore.edit { it[Keys.WEATHER_MODE] = mode.name }
     }
 
     suspend fun resetToDefaults() {

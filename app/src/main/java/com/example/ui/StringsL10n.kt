@@ -54,7 +54,18 @@ data class PdgUiStrings(
     val refueling: String,
     val drifting: String,
     val exitCar: String,
-    val enterCar: String
+    val enterCar: String,
+    val paintAndFinish: String,
+    val paintColor: String,
+    val materialFinish: String,
+    val weatherLabel: String,
+    val headlightsLabel: String,
+    val repairLabel: String,
+    val repairingBanner: String,
+    val damageNone: String,
+    val damageMinor: String,
+    val damageModerate: String,
+    val damageHeavy: String
 )
 
 object StringsL10n {
@@ -108,7 +119,18 @@ object StringsL10n {
         refueling = "REFUELING AT PETROL BAY",
         drifting = "DRIFT",
         exitCar = "EXIT",
-        enterCar = "ENTER"
+        enterCar = "ENTER",
+        paintAndFinish = "Paint & Material",
+        paintColor = "Paint Color",
+        materialFinish = "Finish",
+        weatherLabel = "Weather",
+        headlightsLabel = "Lights",
+        repairLabel = "Health",
+        repairingBanner = "REPAIRING & REFUELING AT PETROL BAY",
+        damageNone = "INTACT",
+        damageMinor = "MINOR DMG",
+        damageModerate = "MODERATE DMG",
+        damageHeavy = "HEAVY DMG"
     )
 
     private val sw = PdgUiStrings(
@@ -161,7 +183,18 @@ object StringsL10n {
         refueling = "INAJAZA MAFUTA",
         drifting = "DRIFT",
         exitCar = "TOKA",
-        enterCar = "INGIA"
+        enterCar = "INGIA",
+        paintAndFinish = "Rangi na Mtindo",
+        paintColor = "Rangi ya Gari",
+        materialFinish = "Mng'ao",
+        weatherLabel = "Hali ya Hewa",
+        headlightsLabel = "Taa",
+        repairLabel = "Hali",
+        repairingBanner = "INAREKEBISHA NA KUJAZA MAFUTA",
+        damageNone = "NZIMA",
+        damageMinor = "MKWARUZO",
+        damageModerate = "IMEHARIBIKA",
+        damageHeavy = "UBOVU MKUBWA"
     )
 
     fun forLang(lang: AppLanguage): PdgUiStrings = when (lang) {

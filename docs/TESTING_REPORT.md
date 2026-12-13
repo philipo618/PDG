@@ -9,23 +9,17 @@
 
 | Check | Command | Outcome | Details |
 | :--- | :--- | :--- | :--- |
-| **JVM Unit Test Suite** | `./gradlew --no-daemon --stacktrace :app:testDebugUnitTest` | **PASSED (14 / 14)** | `PdgGameplayUnitTest` (`9` tests, `0` failures, `0` skipped) + `PdgCareerAndAssetsUnitTest` (`5` tests, `0` failures, `0` skipped) |
-| **Android Debug Lint** | `./gradlew --no-daemon --stacktrace :app:lintDebug` | **PASSED (0 Errors)** | `0` errors, `35` warnings (dependency/AGP update notices and launcher icon resource notices; `0` Kotlin/Compose/XML errors) |
-| **Debug APK Assembly** | `./gradlew --no-daemon --stacktrace :app:assembleDebug` | **PASSED** | Built `app/build/outputs/apk/debug/app-debug.apk` (`84,201,064` bytes) |
+| **JVM Unit Test Suite** | `./gradlew --no-daemon --console=plain :app:testDebugUnitTest` | **PASSED (23 / 23)** | `PdgGameplayUnitTest` (`9`), `PdgCareerAndAssetsUnitTest` (`5`), `PdgCollisionAndOverhaulUnitTest` (`9`) — `0` skipped, `0` failures, `0` errors |
+| **Android Debug Lint** | `./gradlew --no-daemon --console=plain :app:lintDebug` | **PASSED (0 Errors)** | `0` errors, `35` warnings (AGP/library version notices, `DiscouragedApi` `sensorLandscape` requirement, `ObsoleteSdkInt`, and launcher icon notices; `0` Kotlin/Compose errors) |
+| **Debug APK Assembly** | `./gradlew --no-daemon --console=plain :app:assembleDebug` | **PASSED** | Built `app/build/outputs/apk/debug/app-debug.apk` (`84,201,132` bytes) |
+| **GLB Baseline Integrity** | `sha256sum -c docs/ASSET_SHA256_BASELINE.txt` | **PASSED (14 / 14)** | All 14 original `.glb` binaries byte-identical |
 | **ZIP Archive Integrity** | `unzip -tq app/build/outputs/apk/debug/app-debug.apk` | **PASSED** | No errors detected in compressed archive |
-| **APK Signature Check** | `apksigner verify --verbose --print-certs` | **PASSED** | Verified via APK Signature Scheme v2 (`CN=Android Debug, O=Android, C=US`, SHA-1 `23689c89...`) |
-| **APK Manifest / Badging** | `aapt2 dump badging` | **PASSED** | Confirmed package `com.aistudio.pdgracing.xmkqvr`, `minSdkVersion:'26'`, `targetSdkVersion:'36'`, `application-debuggable`, label `PDG Racing` |
+| **APK Signature Check** | `apksigner verify --verbose --print-certs` | **PASSED** | Verified via APK Signature Scheme v2 (`CN=Android Debug, O=Android, C=US`, SHA-1 `23689c892585d9c79ff12f1d697d6b9917abf923`) |
+| **APK Manifest / Badging** | `aapt2 dump badging` | **PASSED** | Confirmed `com.aistudio.pdgracing.xmkqvr`, `minSdkVersion:'26'`, `targetSdkVersion:'36'`, `application-debuggable`, label `PDG Racing` |
 
 ---
 
-## 2. Baseline Lint Fix Record
-
-- Before code stabilization, `./gradlew :app:lintDebug` failed with `1` error (`app/src/main/res/drawable/ic_launcher_background.xml:2 [ExtraText]`) and `39` warnings (including `DefaultLocale` in `MissionsScreen.kt`/`SettingsScreen.kt`, `UnusedResources` in `strings.xml`, and `ModifierParameter` in `DrivingHudOverlay.kt`).
-- All code and resource errors/warnings were resolved; post-fix `:app:lintDebug` reports **0 errors**.
-
----
-
-## 3. Automated Unit Test Coverage Summary
+## 2. Automated Unit Test Coverage Summary
 
 ### `PdgGameplayUnitTest` (9 tests)
 1. `physics accelerates, brakes, reverses, and applies engine upgrades`
@@ -33,21 +27,32 @@
 3. `petrol bay refuels car and resetToNearestRoad recovers off-road car`
 4. `mission manager tracks checkpoints, drift gate, and timeout failure`
 5. `traffic and pedestrian simulation stay bounded and yield near player`
-6. `wheel pose calculator anchors procedural wheels across rotated chassis` — verifies 4 wheel poses rigidly match chassis translation/yaw/steering/spin across rotated headings.
-7. `character exit and entry obey speed and proximity limits` — verifies `> 5 km/h` blocks exit, stationary exit activates on-foot walking, and `> 4.8m` blocks re-entry until back near the parked car.
-8. `input controller clamps out of range values and resets cleanly` — verifies `throttle/brake/steer` clamping and full state zeroing on `reset()`.
-9. `roadside signs use isolated prefixes and left hand inner loop starts on left lane` — verifies all `CityWorldLayout.trafficSigns` carry isolated `signNodePrefix` filters and left-hand inner-loop alignment.
+6. `wheel pose calculator anchors procedural wheels across rotated chassis`
+7. `character exit and entry obey speed and proximity limits`
+8. `input controller clamps out of range values and resets cleanly`
+9. `roadside signs use isolated prefixes and left hand inner loop starts on left lane`
 
 ### `PdgCareerAndAssetsUnitTest` (5 tests)
-1. `asset manifest and all 14 glb binaries exist on disk with valid gltf headers` — confirms all 14 `.glb` binaries (`34,893,288` bytes) remain intact.
-2. `career repository handles unlocks, upgrades, and anti-exploit reward payouts` — confirms unlock credits, anti-exploit replay guard, medal upgrades, and upgrade stat writes.
-3. `procedural glb geometry builders produce valid little-endian gltf2 headers` — verifies `buildDiskPlinthGlb`, `buildBeaconCylinderGlb`, `buildGroundPlaneGlb`, `buildWheelDiscGlb`, and `buildDaladalaSignboardGlb`.
-4. `localization returns non-empty English and Kiswahili UI labels` — includes `exitCar` / `enterCar` localization checks.
-5. `default game settings and mission sequence chain stay consistent` — confirms `GameSettings` defaults and full 5-mission progression chain.
+1. `asset manifest and all 14 glb binaries exist on disk with valid gltf headers`
+2. `career repository handles unlocks, upgrades, and anti-exploit reward payouts`
+3. `procedural glb geometry builders produce valid little-endian gltf2 headers`
+4. `localization returns non-empty English and Kiswahili UI labels`
+5. `default game settings and mission sequence chain stay consistent`
+
+### `PdgCollisionAndOverhaulUnitTest` (9 tests)
+1. `swept ccd stops high speed supercar at barrier and rotated building without tunneling`
+2. `sat obb vs obb and obb vs cylinder detect overlaps with outward normals`
+3. `spatial hash grid covers all poles barriers and buildings and supports camera raycast`
+4. `fixed timestep accumulator yields consistent kinematics across 60Hz and 30Hz`
+5. `car to car collision transfers impulse, incurs damage, and petrol bay repairs health`
+6. `surface physics differentiates asphalt, wet rain asphalt, grass, and coastal sand`
+7. `pedestrian proximity avoidance sidesteps approaching vehicle`
+8. `vehicle customization catalog, material styler predicate, and procedural glbs validate cleanly`
+9. `room migration 2 to 3 executes alter table statements non destructively`
 
 ---
 
-## 4. Robolectric & Physical Device Limitation Note
+## 3. Offline Container Note (`RobolectricTestRunner`)
 
-- `RobolectricTestRunner` (`@Config(sdk = [36])`) requires downloading `org.robolectric:android-all-instrumented:16-robolectric-13921718-i7.jar` at test runtime if absent from the local Maven cache, which previously triggered Maven Central `HTTP 429` inside the container.
-- Deterministic game physics, wheel math, mission logic, carrier/asset verification, and l10n are tested via fast offline JVM JUnit tests; Compose runtime gesture testing and live Filament GL rendering should be verified on a connected Android device or Android Studio emulator.
+- Inside the offline sandbox, `RobolectricTestRunner` attempts to download `android-all-instrumented` over HTTP via `MavenArtifactFetcher` and fails. Therefore `PdgCollisionAndOverhaulUnitTest` validates `PdgDatabase.MIGRATION_2_3` using a pure-JVM `SupportSQLiteDatabase` `Proxy` that executes and verifies exact SQL `ALTER TABLE` statements (`2 -> 3`) offline and in CI with zero network dependency.
+- Full Android UI/Filament runtime behavior still requires verification on an Android Studio emulator or physical device.

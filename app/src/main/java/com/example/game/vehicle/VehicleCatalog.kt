@@ -21,7 +21,18 @@ data class VehicleSpec(
     val hasRiggedWheels: Boolean,
     val measuredWheelLayout: MeasuredWheelLayout? = null,
     val isDaladalaLivery: Boolean = false,
-    val wheelLimitationNote: String
+    val wheelLimitationNote: String,
+    val massKg: Float = 1480f,
+    val halfWidth: Float = 1.00f,
+    val halfLength: Float = 2.18f,
+    val frontLampX: Float = 0.70f,
+    val frontLampY: Float = 0.62f,
+    val frontLampZ: Float = 2.08f,
+    val rearLampX: Float = 0.72f,
+    val rearLampY: Float = 0.72f,
+    val rearLampZ: Float = -2.06f,
+    val defaultPaintColorId: String = "yellow",
+    val defaultPaintFinishId: String = "GLOSS"
 )
 
 object VehicleCatalog {
@@ -43,7 +54,18 @@ object VehicleCatalog {
         hasRiggedWheels = true,
         measuredWheelLayout = null,
         isDaladalaLivery = false,
-        wheelLimitationNote = "Uses native Wheel_FL/FR/RL/RR and Steering_Wheel GLB nodes."
+        wheelLimitationNote = "Uses native Wheel_FL/FR/RL/RR and Steering_Wheel GLB nodes.",
+        massKg = 1390f,
+        halfWidth = 1.04f,
+        halfLength = 2.20f,
+        frontLampX = 0.74f,
+        frontLampY = 0.56f,
+        frontLampZ = 2.08f,
+        rearLampX = 0.74f,
+        rearLampY = 0.68f,
+        rearLampZ = -2.10f,
+        defaultPaintColorId = "racing_red",
+        defaultPaintFinishId = "METALLIC"
     )
 
     val METRO_ANGKOT_GT = VehicleSpec(
@@ -71,7 +93,18 @@ object VehicleCatalog {
             wheelThickness = 0.045f
         ),
         isDaladalaLivery = true,
-        wheelLimitationNote = "Single-mesh GLB (baked tires); procedural alloy wheel caps spin/steer at measured axle offsets + chassis pitch/roll."
+        wheelLimitationNote = "Single-mesh GLB (baked tires); procedural alloy wheel caps spin/steer at measured axle offsets + chassis pitch/roll.",
+        massKg = 1650f,
+        halfWidth = 0.92f,
+        halfLength = 2.04f,
+        frontLampX = 0.68f,
+        frontLampY = 0.64f,
+        frontLampZ = 2.02f,
+        rearLampX = 0.70f,
+        rearLampY = 0.74f,
+        rearLampZ = -2.02f,
+        defaultPaintColorId = "metallic_blue",
+        defaultPaintFinishId = "GLOSS"
     )
 
     val OBSIDIAN_V8_SUV = VehicleSpec(
@@ -99,7 +132,18 @@ object VehicleCatalog {
             wheelThickness = 0.045f
         ),
         isDaladalaLivery = false,
-        wheelLimitationNote = "Single-mesh GLB (baked tires); procedural alloy wheel caps spin/steer at measured axle offsets + chassis pitch/roll."
+        wheelLimitationNote = "Single-mesh GLB (baked tires); procedural alloy wheel caps spin/steer at measured axle offsets + chassis pitch/roll.",
+        massKg = 2180f,
+        halfWidth = 1.03f,
+        halfLength = 2.21f,
+        frontLampX = 0.74f,
+        frontLampY = 0.78f,
+        frontLampZ = 2.16f,
+        rearLampX = 0.74f,
+        rearLampY = 0.88f,
+        rearLampZ = -2.14f,
+        defaultPaintColorId = "gloss_black",
+        defaultPaintFinishId = "METALLIC"
     )
 
     val all: List<VehicleSpec> = listOf(APEX_GT_R8, METRO_ANGKOT_GT, OBSIDIAN_V8_SUV)

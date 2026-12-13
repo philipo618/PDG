@@ -1,6 +1,8 @@
 package com.example.game.camera
 
 import com.example.data.local.CameraViewMode
+import com.example.game.physics.CollisionDetector
+import com.example.game.physics.SpatialHashGrid
 import com.example.game.physics.VehiclePhysicsState
 import com.example.game.world.CityWorldLayout
 import com.google.android.filament.Camera
@@ -8,7 +10,9 @@ import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
 
-class CameraController {
+class CameraController(
+    private val staticGrid: SpatialHashGrid = CityWorldLayout.staticSpatialGrid
+) {
     private var camX = 0f
     private var camY = 3.0f
     private var camZ = -7.5f
@@ -29,12 +33,20 @@ class CameraController {
             val yawRad = Math.toRadians(target.charYawDeg.toDouble()).toFloat()
             val fwdX = sin(yawRad)
             val fwdZ = cos(yawRad)
-            val limit = CityWorldLayout.WORLD_LIMIT + 8f
-            val desiredX = (target.charX - fwdX * 4.2f).coerceIn(-limit, limit)
-            val desiredZ = (target.charZ - fwdZ * 4.2f).coerceIn(-limit, limit)
+            val limit = CityWorldLayout.WORLD_LIMIT + 4f
+            val rawX = (target.charX - fwdX * 4.2f).coerceIn(-limit, limit)
+            val rawZ = (target.charZ - fwdZ * 4.2f).coerceIn(-limit, limit)
+            val hitT = CollisionDetector.raycastSegmentFraction(
+                target.charX, target.charZ, rawX, rawZ, staticGrid, padding = 0.5f
+            )
+            val safeT = if (hitT < 1f) (hitT * 0.88f).coerceAtLeast(0.28f) else 1f
+            val desiredX = target.charX + (rawX - target.charX) * safeT
+            val desiredZ = target.charZ + (rawZ - target.charZ) * safeT
+            val desiredY = 2.15f + (1f - safeT) * 0.65f
+
             val alpha = min(1f, 8.8f * dt)
             camX += (desiredX - camX) * alpha
-            camY += (2.15f - camY) * alpha
+            camY += (desiredY - camY) * alpha
             camZ += (desiredZ - camZ) * alpha
             camera.lookAt(
                 camX.toDouble(), camY.toDouble(), camZ.toDouble(),
@@ -55,19 +67,27 @@ class CameraController {
                 val baseDist = if (mode == CameraViewMode.CLOSE_CHASE) 5.5f else 7.6f
                 val baseHeight = if (mode == CameraViewMode.CLOSE_CHASE) 2.25f else 3.05f
                 val dist = baseDist + speedNorm * 0.9f
-                val limit = CityWorldLayout.WORLD_LIMIT + 10f
-                val desiredX = (target.x - fwdX * dist).coerceIn(-limit, limit)
-                val desiredZ = (target.z - fwdZ * dist).coerceIn(-limit, limit)
+                val limit = CityWorldLayout.WORLD_LIMIT + 4f
+                val rawX = (target.x - fwdX * dist).coerceIn(-limit, limit)
+                val rawZ = (target.z - fwdZ * dist).coerceIn(-limit, limit)
+
+                val hitT = CollisionDetector.raycastSegmentFraction(
+                    target.x, target.z, rawX, rawZ, staticGrid, padding = 0.65f
+                )
+                val safeT = if (hitT < 1f) (hitT * 0.88f).coerceAtLeast(0.26f) else 1f
+                val desiredX = target.x + (rawX - target.x) * safeT
+                val desiredZ = target.z + (rawZ - target.z) * safeT
+                val desiredY = baseHeight + (1f - safeT) * 0.75f
 
                 if (!initialized) {
                     camX = desiredX
-                    camY = baseHeight
+                    camY = desiredY
                     camZ = desiredZ
                     initialized = true
                 } else {
-                    val alpha = min(1f, 8.8f * dt)
+                    val alpha = min(1f, 9.2f * dt)
                     camX += (desiredX - camX) * alpha
-                    camY += (baseHeight - camY) * alpha
+                    camY += (desiredY - camY) * alpha
                     camZ += (desiredZ - camZ) * alpha
                 }
 

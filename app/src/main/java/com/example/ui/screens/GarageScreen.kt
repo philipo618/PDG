@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -89,6 +91,7 @@ fun GarageScreen(
     onSelectVehicle: (String) -> Unit,
     onUnlockVehicle: (VehicleSpec) -> Unit,
     onUpgradeStat: (String, UpgradeStat) -> Unit,
+    onSetVehicleAppearance: (String, String, String) -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -103,7 +106,18 @@ fun GarageScreen(
     val isUnlocked = career.unlockedVehicleIds.contains(inspectedVehicle.id)
     val isSelected = career.selectedVehicle.id == inspectedVehicle.id
     val upgrades = career.vehicleUpgrades[inspectedVehicle.id]
-        ?: VehicleUnlockEntity(inspectedVehicle.id, unlocked = isUnlocked)
+        ?: VehicleUnlockEntity(
+            vehicleId = inspectedVehicle.id,
+            unlocked = isUnlocked,
+            paintColorId = inspectedVehicle.defaultPaintColorId,
+            paintFinishId = inspectedVehicle.defaultPaintFinishId
+        )
+    val selectedColor = com.example.game.vehicle.VehicleCustomizationCatalog.colorById(
+        upgrades.paintColorId.ifBlank { inspectedVehicle.defaultPaintColorId }
+    )
+    val selectedFinish = com.example.game.vehicle.VehicleCustomizationCatalog.finishById(
+        upgrades.paintFinishId.ifBlank { inspectedVehicle.defaultPaintFinishId }
+    )
 
     var rendererRef by remember { mutableStateOf<GarageShowcaseRenderer?>(null) }
     var isLoading3d by remember { mutableStateOf(true) }
@@ -111,8 +125,8 @@ fun GarageScreen(
 
     BackHandler(onBack = onBack)
 
-    LaunchedEffect(inspectedVehicle.id, rendererRef) {
-        rendererRef?.showVehicle(inspectedVehicle)
+    LaunchedEffect(inspectedVehicle.id, selectedColor.id, selectedFinish.id, rendererRef) {
+        rendererRef?.showVehicle(inspectedVehicle, selectedColor, selectedFinish)
     }
 
     LaunchedEffect(settings.graphicsQuality) {
@@ -236,7 +250,7 @@ fun GarageScreen(
                                 renderer.applyQuality(settings.graphicsQuality)
                                 renderer.onResume()
                                 rendererRef = renderer
-                                renderer.showVehicle(inspectedVehicle)
+                                renderer.showVehicle(inspectedVehicle, selectedColor, selectedFinish)
                             }
                         }
                     )
@@ -344,6 +358,97 @@ fun GarageScreen(
                         StatProgressRow(strings.acceleration, accelNorm)
                         StatProgressRow(strings.handling, handNorm)
                         StatProgressRow(strings.braking, brakeNorm)
+
+                        Spacer(Modifier.height(4.dp))
+
+                        Text(
+                            text = "${strings.paintAndFinish.uppercase()} • ${
+                                if (settings.language == com.example.data.local.AppLanguage.KISWAHILI) selectedColor.labelSw else selectedColor.labelEn
+                            }",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = ElectricCyan
+                        )
+
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            items(
+                                items = com.example.game.vehicle.VehicleCustomizationCatalog.paintColors,
+                                key = { it.id }
+                            ) { colorOption ->
+                                val active = colorOption.id == selectedColor.id
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .background(androidx.compose.ui.graphics.Color(colorOption.argbLong))
+                                        .border(
+                                            width = if (active) 2.5.dp else 1.2.dp,
+                                            color = if (active) ChampionshipGold else CardBorderCarbon,
+                                            shape = CircleShape
+                                        )
+                                        .clickable {
+                                            onSetVehicleAppearance(
+                                                inspectedVehicle.id,
+                                                colorOption.id,
+                                                selectedFinish.id
+                                            )
+                                        }
+                                        .testTag("paint_color_${colorOption.id}"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (active) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = colorOption.labelEn,
+                                            tint = if (colorOption.id == "pearl_white" || colorOption.id == "yellow" || colorOption.id == "silver") {
+                                                MidnightAsphalt
+                                            } else {
+                                                TextPrimary
+                                            },
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            com.example.game.vehicle.PaintFinish.entries.forEach { finish ->
+                                val active = finish == selectedFinish
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(36.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (active) RacingBlue else ElevatedCarbon)
+                                        .border(
+                                            1.dp,
+                                            if (active) ElectricCyan else CardBorderCarbon,
+                                            RoundedCornerShape(10.dp)
+                                        )
+                                        .clickable {
+                                            onSetVehicleAppearance(
+                                                inspectedVehicle.id,
+                                                selectedColor.id,
+                                                finish.id
+                                            )
+                                        }
+                                        .testTag("paint_finish_${finish.id}"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (settings.language == com.example.data.local.AppLanguage.KISWAHILI) finish.labelSw else finish.labelEn,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (active) TextPrimary else TextSecondary
+                                    )
+                                }
+                            }
+                        }
 
                         Spacer(Modifier.height(4.dp))
 

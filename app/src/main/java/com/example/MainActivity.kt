@@ -1,6 +1,9 @@
 package com.example
 
+import android.content.pm.ActivityInfo
+import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -51,7 +54,13 @@ data class AssetInspectorRoute(val assetId: String)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
         enableEdgeToEdge()
         setContent {
             PdgTheme {
@@ -118,6 +127,7 @@ class MainActivity : ComponentActivity() {
                             onSelectVehicle = viewModel::selectVehicle,
                             onUnlockVehicle = viewModel::unlockVehicle,
                             onUpgradeStat = viewModel::upgradeStat,
+                            onSetVehicleAppearance = viewModel::setVehicleAppearance,
                             onBack = { navController.popBackStack() }
                         )
                     }

@@ -1,6 +1,7 @@
 package com.example.game.physics
 
 import com.example.data.local.VehicleUnlockEntity
+import com.example.data.local.WeatherMode
 import com.example.game.controls.DrivingInputState
 import com.example.game.vehicle.VehicleSpec
 import com.example.game.world.CityWorldLayout
@@ -40,25 +41,57 @@ data class VehiclePhysicsState(
     val charYawDeg: Float = 0f,
     val charSpeedMs: Float = 0f,
     val charAnimTimeSec: Float = 0f,
-    val isNearParkedVehicle: Boolean = true
+    val isNearParkedVehicle: Boolean = true,
+    val surfaceType: RoadSurfaceType = RoadSurfaceType.ASPHALT,
+    val healthPercent: Float = 100f,
+    val damageTier: VehicleDamageTier = VehicleDamageTier.NONE,
+    val damageZones: DamageZones = DamageZones(),
+    val headlightsOn: Boolean = false,
+    val leftSignalOn: Boolean = false,
+    val rightSignalOn: Boolean = false,
+    val isBrakingLights: Boolean = false,
+    val isReversingLights: Boolean = false,
+    val tireSlipIntensity: Float = 0f,
+    val dustIntensity: Float = 0f,
+    val weatherMode: WeatherMode = WeatherMode.CLEAR
 )
 
 data class TrafficCollider(
     val x: Float,
     val z: Float,
-    val radius: Float = 2.0f
+    val radius: Float = 2.0f,
+    val yawDeg: Float = 0f,
+    val halfWidth: Float = 0.96f,
+    val halfDepth: Float = 2.08f,
+    val massKg: Float = 1650f,
+    val id: String = "ai_traffic"
 )
 
 /**
- * Pure Kotlin arcade vehicle & character exit/entry physics model.
- * Strictly separated from Google Filament rendering; outputs spatial pose for SceneGraphManager.
+ * Fixed-timestep deterministic arcade vehicle & character physics engine.
+ * Uses SpatialHashGrid broad-phase + 2D SAT narrow-phase (OBB/Cylinder/Capsule) + swept CCD sub-stepping.
  */
 class ArcadeVehiclePhysics(
     private var vehicleSpec: VehicleSpec,
-    private var upgrades: VehicleUnlockEntity = VehicleUnlockEntity(vehicleSpec.id, unlocked = true)
+    private var upgrades: VehicleUnlockEntity = VehicleUnlockEntity(vehicleSpec.id, unlocked = true),
+    private val staticGrid: SpatialHashGrid = CityWorldLayout.staticSpatialGrid
 ) {
+    companion object {
+        const val FIXED_DT = 1f / 120f
+        private const val MAX_ACCUM_DT = 0.05f
+        private const val MAX_SUBSTEPS = 8
+        private const val SWEPT_MAX_STEP_METERS = 0.32f
+        private const val MAX_CCD_SUBDIVISIONS = 8
+    }
+
     var state = VehiclePhysicsState()
         private set
+
+    private var accumulatorSec = 0f
+    private var bumpTimeSec = 0f
+    private var signalTurnAccumDeg = 0f
+    private var reverseEngageDelaySec = 0f
+    private val broadPhaseScratch = ArrayList<CollisionShape>(16)
 
     fun configure(spec: VehicleSpec, upgradeEntity: VehicleUnlockEntity?) {
         vehicleSpec = spec
@@ -70,20 +103,74 @@ class ArcadeVehiclePhysics(
         upgradeEntity: VehicleUnlockEntity? = upgrades,
         spawnX: Float = 2.2f,
         spawnZ: Float = -18f,
-        yawDeg: Float = 0f
+        yawDeg: Float = 0f,
+        weatherMode: WeatherMode = state.weatherMode
     ) {
         vehicleSpec = spec
         upgrades = upgradeEntity ?: VehicleUnlockEntity(spec.id, unlocked = true)
+        accumulatorSec = 0f
+        bumpTimeSec = 0f
+        signalTurnAccumDeg = 0f
+        reverseEngageDelaySec = 0f
+        val initSurface = SurfaceMap.sampleSurface(spawnX, spawnZ, weatherMode)
         state = VehiclePhysicsState(
             x = spawnX,
             z = spawnZ,
             yawDeg = yawDeg,
             nitroPercent = 100f,
             fuelPercent = 100f,
+            healthPercent = 100f,
+            damageTier = VehicleDamageTier.NONE,
+            damageZones = DamageZones(),
             isOnFoot = false,
             charX = spawnX,
             charZ = spawnZ,
-            charYawDeg = yawDeg
+            charYawDeg = yawDeg,
+            surfaceType = initSurface,
+            headlightsOn = weatherMode == WeatherMode.LIGHT_RAIN,
+            weatherMode = weatherMode
+        )
+    }
+
+    fun setWeather(weatherMode: WeatherMode) {
+        val nextSurface = SurfaceMap.sampleSurface(state.x, state.z, weatherMode)
+        state = state.copy(
+            weatherMode = weatherMode,
+            surfaceType = nextSurface
+        )
+    }
+
+    fun toggleHeadlights(): Boolean {
+        val next = !state.headlightsOn
+        state = state.copy(headlightsOn = next)
+        return next
+    }
+
+    fun toggleLeftSignal(): Boolean {
+        val next = !state.leftSignalOn
+        signalTurnAccumDeg = 0f
+        state = state.copy(
+            leftSignalOn = next,
+            rightSignalOn = if (next) false else state.rightSignalOn
+        )
+        return next
+    }
+
+    fun toggleRightSignal(): Boolean {
+        val next = !state.rightSignalOn
+        signalTurnAccumDeg = 0f
+        state = state.copy(
+            rightSignalOn = next,
+            leftSignalOn = if (next) false else state.leftSignalOn
+        )
+        return next
+    }
+
+    fun repairVehicle() {
+        state = state.copy(
+            healthPercent = 100f,
+            damageTier = VehicleDamageTier.NONE,
+            damageZones = DamageZones()
         )
     }
 
@@ -96,11 +183,10 @@ class ArcadeVehiclePhysics(
     fun exitVehicle(): Boolean {
         if (!canExitVehicle()) return false
         val yawRad = Math.toRadians(state.yawDeg.toDouble()).toFloat()
-        // Left driver door offset (+X in local frame when facing +Z)
         val leftX = cos(yawRad)
         val leftZ = -sin(yawRad)
-        val spawnX = (state.x + leftX * 1.95f).coerceIn(-CityWorldLayout.WORLD_LIMIT, CityWorldLayout.WORLD_LIMIT)
-        val spawnZ = (state.z + leftZ * 1.95f).coerceIn(-CityWorldLayout.WORLD_LIMIT, CityWorldLayout.WORLD_LIMIT)
+        val spawnX = (state.x + leftX * 1.95f).coerceIn(-CityWorldLayout.WORLD_LIMIT + 0.5f, CityWorldLayout.WORLD_LIMIT - 0.5f)
+        val spawnZ = (state.z + leftZ * 1.95f).coerceIn(-CityWorldLayout.WORLD_LIMIT + 0.5f, CityWorldLayout.WORLD_LIMIT - 0.5f)
         state = state.copy(
             vx = 0f,
             vz = 0f,
@@ -109,6 +195,10 @@ class ArcadeVehiclePhysics(
             gearLabel = "P",
             isDrifting = false,
             isNitroActive = false,
+            isBrakingLights = false,
+            isReversingLights = false,
+            tireSlipIntensity = 0f,
+            dustIntensity = 0f,
             isOnFoot = true,
             charX = spawnX,
             charZ = spawnZ,
@@ -152,6 +242,7 @@ class ArcadeVehiclePhysics(
             snapZ = nearestZ - CityWorldLayout.LEFT_LANE_OFFSET
             snapYaw = 90f
         }
+        accumulatorSec = 0f
         state = state.copy(
             x = snapX,
             z = snapZ,
@@ -166,13 +257,18 @@ class ArcadeVehiclePhysics(
             bodyRollDeg = 0f,
             isDrifting = false,
             isNitroActive = false,
+            isBrakingLights = false,
+            isReversingLights = false,
+            tireSlipIntensity = 0f,
+            dustIntensity = 0f,
             lastImpactIntensity = 0f,
             isOnFoot = false,
             charX = snapX,
             charZ = snapZ,
             charYawDeg = snapYaw,
             charSpeedMs = 0f,
-            isNearParkedVehicle = true
+            isNearParkedVehicle = true,
+            surfaceType = SurfaceMap.sampleSurface(snapX, snapZ, state.weatherMode)
         )
     }
 
@@ -180,24 +276,64 @@ class ArcadeVehiclePhysics(
         dtRaw: Float,
         input: DrivingInputState,
         steeringSensitivity: Float = 1.0f,
-        trafficColliders: List<TrafficCollider> = emptyList()
+        trafficColliders: List<TrafficCollider> = emptyList(),
+        pedestrianCapsules: List<CapsuleShape> = emptyList(),
+        weatherMode: WeatherMode = state.weatherMode
     ) {
-        val dt = dtRaw.coerceIn(0.001f, 0.05f)
+        val clampedDt = dtRaw.coerceIn(0.0005f, MAX_ACCUM_DT)
         if (state.isOnFoot) {
-            stepCharacterOnFoot(dt, input, steeringSensitivity)
+            stepCharacterOnFoot(clampedDt, input, steeringSensitivity)
             return
         }
 
-        val engineMult = 1f + (upgrades.engineLevel - 1) * 0.065f
-        val accelMult = 1f + (upgrades.engineLevel - 1) * 0.09f
-        val handlingMult = 1f + (upgrades.handlingLevel - 1) * 0.07f
+        accumulatorSec += clampedDt
+        var substeps = 0
+        var frameMaxImpact = 0f
+
+        while (accumulatorSec >= FIXED_DT && substeps < MAX_SUBSTEPS) {
+            val stepImpact = stepFixedVehicle(
+                dt = FIXED_DT,
+                input = input,
+                steeringSensitivity = steeringSensitivity,
+                trafficColliders = trafficColliders,
+                pedestrianCapsules = pedestrianCapsules,
+                weatherMode = weatherMode
+            )
+            frameMaxImpact = max(frameMaxImpact, stepImpact)
+            accumulatorSec -= FIXED_DT
+            substeps++
+        }
+        // Keep lastImpactIntensity peaking for the frame even across substeps
+        if (frameMaxImpact > state.lastImpactIntensity) {
+            state = state.copy(lastImpactIntensity = frameMaxImpact)
+        } else if (substeps > 0) {
+            state = state.copy(lastImpactIntensity = frameMaxImpact)
+        }
+    }
+
+    private fun stepFixedVehicle(
+        dt: Float,
+        input: DrivingInputState,
+        steeringSensitivity: Float,
+        trafficColliders: List<TrafficCollider>,
+        pedestrianCapsules: List<CapsuleShape>,
+        weatherMode: WeatherMode
+    ): Float {
+        val surface = SurfaceMap.sampleSurface(state.x, state.z, weatherMode)
+        val dmgTier = VehicleDamageTier.fromHealth(state.healthPercent)
+
+        val engineMult = (1f + (upgrades.engineLevel - 1) * 0.065f) * dmgTier.engineFactor
+        val accelMult = (1f + (upgrades.engineLevel - 1) * 0.09f) * dmgTier.engineFactor
+        val handlingMult = (1f + (upgrades.handlingLevel - 1) * 0.07f) * dmgTier.handlingFactor
         val brakingMult = 1f + (upgrades.brakingLevel - 1) * 0.085f
         val nitroMult = 1f + (upgrades.nitroLevel - 1) * 0.07f
+        val massScale = (1500f / vehicleSpec.massKg.coerceAtLeast(900f)).coerceIn(0.68f, 1.12f)
 
         val nitroActive = input.nitro && state.nitroPercent > 1.5f && (input.throttle > 0.1f || state.speedMs > 4f)
         val effectiveNitroBoost = if (nitroActive) vehicleSpec.nitroPower * (0.94f + 0.06f * nitroMult) else 1f
         val fuelLimiter = if (state.fuelPercent <= 0.1f) 0.42f else 1.0f
-        val maxSpeedMs = (vehicleSpec.maxSpeedKmh / 3.6f) * engineMult * effectiveNitroBoost * fuelLimiter
+        val maxSpeedMs = (vehicleSpec.maxSpeedKmh / 3.6f) * engineMult * effectiveNitroBoost *
+            fuelLimiter * surface.maxSpeedFactor * dmgTier.topSpeedFactor
 
         val yawRad = Math.toRadians(state.yawDeg.toDouble()).toFloat()
         val fwdX = sin(yawRad)
@@ -208,34 +344,56 @@ class ArcadeVehiclePhysics(
         var forwardSpeed = state.vx * fwdX + state.vz * fwdZ
         var lateralSpeed = state.vx * rightX + state.vz * rightZ
 
-        val accelForce = vehicleSpec.acceleration * accelMult * (if (nitroActive) 1.55f else 1f) * fuelLimiter
+        val accelForce = vehicleSpec.acceleration * accelMult * (0.85f + 0.15f * massScale) *
+            (if (nitroActive) 1.55f else 1f) * fuelLimiter *
+            (0.75f + 0.25f * surface.gripMultiplier)
         forwardSpeed += input.throttle * accelForce * dt
 
         if (input.brake > 0.05f) {
+            val brakeSurface = 0.72f + 0.28f * surface.gripMultiplier
             if (forwardSpeed > 0.8f) {
-                forwardSpeed = max(0f, forwardSpeed - input.brake * vehicleSpec.brakingPower * brakingMult * dt)
+                forwardSpeed = max(0f, forwardSpeed - input.brake * vehicleSpec.brakingPower * brakingMult * brakeSurface * dt)
+                reverseEngageDelaySec = 0.45f
+            } else if (reverseEngageDelaySec > 0f) {
+                forwardSpeed = 0f
+                reverseEngageDelaySec = (reverseEngageDelaySec - dt).coerceAtLeast(0f)
             } else {
                 forwardSpeed = max(-14f, forwardSpeed - input.brake * 15f * dt)
             }
+        } else {
+            reverseEngageDelaySec = 0f
         }
         if (input.handbrake && abs(forwardSpeed) > 1.0f) {
             val dir = if (forwardSpeed >= 0f) 1f else -1f
-            forwardSpeed = (abs(forwardSpeed) - 10f * dt).coerceAtLeast(0f) * dir
+            forwardSpeed = (abs(forwardSpeed) - 10.5f * dt).coerceAtLeast(0f) * dir
         }
 
-        val rollingDrag = if (input.throttle < 0.05f && input.brake < 0.05f) 1.25f else 0.32f
+        val baseRollingDrag = if (input.throttle < 0.05f && input.brake < 0.05f) 1.05f else 0.18f
+        val surfaceDrag = surface.rollingResistance
         val aeroDrag = 0.0085f * abs(forwardSpeed)
-        forwardSpeed *= max(0f, 1f - (rollingDrag + aeroDrag) * dt)
+        forwardSpeed *= max(0f, 1f - (baseRollingDrag + surfaceDrag + aeroDrag) * dt)
         forwardSpeed = forwardSpeed.coerceIn(-14f, maxSpeedMs)
 
-        val lowSpeedAuthority = (abs(forwardSpeed) / 6.5f).coerceIn(0f, 1f)
-        val highSpeedStabilizer = (1.0f - (abs(forwardSpeed) / 72f) * 0.30f).coerceIn(0.65f, 1f)
+        // Speed-dependent progressive steering with high-speed stability and subtle understeer off-road
+        val lowSpeedAuthority = (abs(forwardSpeed) / 6.2f).coerceIn(0f, 1f)
+        val highSpeedStabilizer = (1.0f - (abs(forwardSpeed) / 70f) * 0.34f).coerceIn(0.60f, 1f)
         val reverseFlip = if (forwardSpeed < -0.5f) -1f else 1f
-        val driftTurnBoost = if (input.handbrake) 1.32f else 1.0f
+        val driftTurnBoost = if (input.handbrake) 1.30f else 1.0f
+        val gripSteeringFactor = 0.70f + 0.30f * surface.gripMultiplier
         val yawDelta = input.steer * steeringSensitivity.coerceIn(0.5f, 1.6f) *
             vehicleSpec.handling * handlingMult * 46f *
-            lowSpeedAuthority * highSpeedStabilizer * reverseFlip * driftTurnBoost * dt
+            lowSpeedAuthority * highSpeedStabilizer * reverseFlip * driftTurnBoost * gripSteeringFactor * dt
         val newYaw = ((state.yawDeg - yawDelta) % 360f + 360f) % 360f
+
+        // Auto-cancel turn signal after completing a significant corner
+        if (state.leftSignalOn || state.rightSignalOn) {
+            signalTurnAccumDeg += yawDelta
+            if (abs(signalTurnAccumDeg) > 68f) {
+                signalTurnAccumDeg = 0f
+            }
+        } else {
+            signalTurnAccumDeg = 0f
+        }
 
         val newRad = Math.toRadians(newYaw.toDouble()).toFloat()
         val nFwdX = sin(newRad)
@@ -243,76 +401,180 @@ class ArcadeVehiclePhysics(
         val nRightX = cos(newRad)
         val nRightZ = -sin(newRad)
 
-        val gripDecay = if (input.handbrake) 2.2f else 8.8f * vehicleSpec.driftGrip
+        val gripDecay = (if (input.handbrake) 2.15f else 9.0f * vehicleSpec.driftGrip) * surface.gripMultiplier
         lateralSpeed *= max(0f, 1f - gripDecay * dt)
 
         var vx = nFwdX * forwardSpeed + nRightX * lateralSpeed
         var vz = nFwdZ * forwardSpeed + nRightZ * lateralSpeed
-        var nextX = (state.x + vx * dt).coerceIn(-CityWorldLayout.WORLD_LIMIT, CityWorldLayout.WORLD_LIMIT)
-        var nextZ = (state.z + vz * dt).coerceIn(-CityWorldLayout.WORLD_LIMIT, CityWorldLayout.WORLD_LIMIT)
 
-        var maxImpact = 0f
-        if (abs(state.x + vx * dt) > CityWorldLayout.WORLD_LIMIT) {
-            maxImpact = max(maxImpact, (abs(vx) / 30f).coerceIn(0f, 1f))
-            vx *= -0.35f
-        }
-        if (abs(state.z + vz * dt) > CityWorldLayout.WORLD_LIMIT) {
-            maxImpact = max(maxImpact, (abs(vz) / 30f).coerceIn(0f, 1f))
-            vz *= -0.35f
-        }
+        // Swept continuous collision detection (CCD) sub-stepping prevents tunneling even at >220 km/h
+        val disp = hypot(vx * dt, vz * dt)
+        val ccdSteps = ((disp / SWEPT_MAX_STEP_METERS).toInt() + 1).coerceIn(1, MAX_CCD_SUBDIVISIONS)
+        val subDt = dt / ccdSteps
 
-        val carRadius = 1.65f
-        for (prop in CityWorldLayout.allSolidColliders) {
-            if (prop.colliderHalfWidth <= 0f || prop.colliderHalfDepth <= 0f) continue
-            val minX = prop.x - prop.colliderHalfWidth - carRadius
-            val maxX = prop.x + prop.colliderHalfWidth + carRadius
-            val minZ = prop.z - prop.colliderHalfDepth - carRadius
-            val maxZ = prop.z + prop.colliderHalfDepth + carRadius
-            if (nextX in minX..maxX && nextZ in minZ..maxZ) {
-                val penLeft = nextX - minX
-                val penRight = maxX - nextX
-                val penTop = nextZ - minZ
-                val penBottom = maxZ - nextZ
-                val minPen = minOf(penLeft, penRight, penTop, penBottom)
-                val speedBefore = hypot(vx, vz)
-                when (minPen) {
-                    penLeft -> { nextX = minX; vx = min(0f, vx) * -0.35f; vz *= 0.65f }
-                    penRight -> { nextX = maxX; vx = max(0f, vx) * -0.35f; vz *= 0.65f }
-                    penTop -> { nextZ = minZ; vz = min(0f, vz) * -0.35f; vx *= 0.65f }
-                    else -> { nextZ = maxZ; vz = max(0f, vz) * -0.35f; vx *= 0.65f }
-                }
-                if (speedBefore > 3f) {
-                    maxImpact = max(maxImpact, (speedBefore / 35f).coerceIn(0.15f, 1f))
+        var curX = state.x
+        var curZ = state.z
+        var curYaw = newYaw
+        var stepMaxImpact = 0f
+        var curHealth = state.healthPercent
+        var curZones = state.damageZones
+
+        for (s in 0 until ccdSteps) {
+            curX += vx * subDt
+            curZ += vz * subDt
+
+            // Hard containment fallback inside district limits
+            val safeLimit = CityWorldLayout.WORLD_LIMIT - min(vehicleSpec.halfWidth, vehicleSpec.halfLength) * 0.4f
+            if (abs(curX) > safeLimit) {
+                val speedBefore = abs(vx)
+                curX = curX.coerceIn(-safeLimit, safeLimit)
+                vx *= -0.25f
+                if (speedBefore > 3.2f) {
+                    val impact = (speedBefore / 34f).coerceIn(0.15f, 1f)
+                    stepMaxImpact = max(stepMaxImpact, impact)
                 }
             }
-        }
+            if (abs(curZ) > safeLimit) {
+                val speedBefore = abs(vz)
+                curZ = curZ.coerceIn(-safeLimit, safeLimit)
+                vz *= -0.25f
+                if (speedBefore > 3.2f) {
+                    val impact = (speedBefore / 34f).coerceIn(0.15f, 1f)
+                    stepMaxImpact = max(stepMaxImpact, impact)
+                }
+            }
 
-        for (ai in trafficColliders) {
-            val dx = nextX - ai.x
-            val dz = nextZ - ai.z
-            val dist = hypot(dx, dz)
-            val minSep = carRadius + ai.radius
-            if (dist < minSep && dist > 0.001f) {
-                val nx = dx / dist
-                val nz = dz / dist
-                val overlap = minSep - dist
-                nextX += nx * overlap
-                nextZ += nz * overlap
-                val speedBefore = hypot(vx, vz)
-                vx = nx * max(4f, speedBefore * 0.42f)
-                vz = nz * max(4f, speedBefore * 0.42f)
-                if (speedBefore > 2.5f) {
-                    maxImpact = max(maxImpact, (speedBefore / 30f).coerceIn(0.2f, 1f))
+            // Iterative solver (up to 3 passes) against SpatialHashGrid + dynamic traffic/pedestrians
+            repeat(3) {
+                val carObb = ObbShape(
+                    id = "player",
+                    layer = CollisionLayer.PLAYER_VEHICLE,
+                    centerX = curX,
+                    centerZ = curZ,
+                    halfWidth = vehicleSpec.halfWidth,
+                    halfDepth = vehicleSpec.halfLength,
+                    yawDeg = curYaw
+                )
+
+                var strongestContact: CollisionContact? = null
+                var strongestMassKg = 0f
+
+                staticGrid.queryAabb(
+                    carObb.minX - 0.5f,
+                    carObb.minZ - 0.5f,
+                    carObb.maxX + 0.5f,
+                    carObb.maxZ + 0.5f,
+                    broadPhaseScratch
+                )
+                for (i in broadPhaseScratch.indices) {
+                    val c = CollisionDetector.detect(carObb, broadPhaseScratch[i])
+                    if (c != null && (strongestContact == null || c.penetration > strongestContact.penetration)) {
+                        strongestContact = c
+                        strongestMassKg = 0f
+                    }
+                }
+
+                for (i in trafficColliders.indices) {
+                    val ai = trafficColliders[i]
+                    val aiObb = ObbShape(
+                        id = ai.id,
+                        layer = CollisionLayer.AI_VEHICLE,
+                        centerX = ai.x,
+                        centerZ = ai.z,
+                        halfWidth = ai.halfWidth,
+                        halfDepth = ai.halfDepth,
+                        yawDeg = ai.yawDeg,
+                        surfaceHardness = 0.85f
+                    )
+                    val c = CollisionDetector.detect(carObb, aiObb)
+                    if (c != null && (strongestContact == null || c.penetration > strongestContact.penetration)) {
+                        strongestContact = c
+                        strongestMassKg = ai.massKg
+                    }
+                }
+
+                for (i in pedestrianCapsules.indices) {
+                    val cap = pedestrianCapsules[i]
+                    val c = CollisionDetector.detect(carObb, cap)
+                    if (c != null && (strongestContact == null || c.penetration > strongestContact.penetration)) {
+                        strongestContact = c
+                        strongestMassKg = 75f
+                    }
+                }
+
+                val contact = strongestContact ?: return@repeat
+
+                // Push out along contact normal
+                curX += contact.normalX * (contact.penetration + 0.002f)
+                curZ += contact.normalZ * (contact.penetration + 0.002f)
+
+                val vn = vx * contact.normalX + vz * contact.normalZ
+                if (vn < 0f) {
+                    val closingSpeed = -vn
+                    val tx = -contact.normalZ
+                    val tz = contact.normalX
+                    val vt = vx * tx + vz * tz
+
+                    when (contact.layer) {
+                        CollisionLayer.PEDESTRIAN -> {
+                            // Emergency brake + gentle deflection on pedestrian contact
+                            vx = tx * (vt * 0.35f) + contact.normalX * 1.2f
+                            vz = tz * (vt * 0.35f) + contact.normalZ * 1.2f
+                            stepMaxImpact = max(stepMaxImpact, (closingSpeed / 22f).coerceIn(0.22f, 0.7f))
+                        }
+                        CollisionLayer.AI_VEHICLE -> {
+                            val totalMass = (vehicleSpec.massKg + strongestMassKg).coerceAtLeast(1000f)
+                            val impulseFactor = (strongestMassKg / totalMass).coerceIn(0.25f, 0.75f)
+                            val bounceVn = closingSpeed * 0.38f * impulseFactor
+                            val slideVt = vt * 0.78f
+                            vx = contact.normalX * bounceVn + tx * slideVt
+                            vz = contact.normalZ * bounceVn + tz * slideVt
+
+                            if (closingSpeed > 2.6f) {
+                                val impactNorm = (closingSpeed / 28f).coerceIn(0.18f, 1f)
+                                stepMaxImpact = max(stepMaxImpact, impactNorm)
+                                val dmg = computeImpactDamage(closingSpeed, contact.surfaceHardness, vehicleSpec.massKg)
+                                curHealth = (curHealth - dmg).coerceAtLeast(10f)
+                                curZones = applyDirectionalDamage(curZones, contact.normalX, contact.normalZ, curYaw, dmg)
+                            }
+                        }
+                        else -> {
+                            // Static walls, barriers, buildings, roadside poles: bounce normal + tangential slide
+                            val restitution = 0.24f
+                            val wallSlide = if (closingSpeed > 12f) 0.74f else 0.90f
+                            val newVn = closingSpeed * restitution
+                            val newVt = vt * wallSlide
+                            vx = contact.normalX * newVn + tx * newVt
+                            vz = contact.normalZ * newVn + tz * newVt
+
+                            if (closingSpeed > 3.2f) {
+                                val impactNorm = (closingSpeed / 34f).coerceIn(0.16f, 1f)
+                                stepMaxImpact = max(stepMaxImpact, impactNorm)
+                                val dmg = computeImpactDamage(closingSpeed, contact.surfaceHardness, vehicleSpec.massKg)
+                                curHealth = (curHealth - dmg).coerceAtLeast(10f)
+                                curZones = applyDirectionalDamage(curZones, contact.normalX, contact.normalZ, curYaw, dmg)
+                            }
+                        }
+                    }
                 }
             }
         }
 
         val speedMs = hypot(vx, vz)
         val speedKmh = speedMs * 3.6f
-        val stepDist = hypot(nextX - state.x, nextZ - state.z)
+        val stepDist = hypot(curX - state.x, curZ - state.z)
 
-        val isDrifting = (abs(lateralSpeed) > 3.2f || (input.handbrake && abs(input.steer) > 0.25f)) && speedMs > 7f
-        val driftIncrement = if (isDrifting) ((abs(lateralSpeed) + speedMs * 0.2f) * 4.2f * dt).toInt().coerceAtLeast(1) else 0
+        val isDrifting = (abs(lateralSpeed) > 3.1f || (input.handbrake && abs(input.steer) > 0.25f)) && speedMs > 6.8f
+        val driftIncrement = if (isDrifting) {
+            ((abs(lateralSpeed) + speedMs * 0.2f) * 4.2f * dt).toInt().coerceAtLeast(1)
+        } else 0
+
+        val tireSlip = if (isDrifting || (surface == RoadSurfaceType.WET_ASPHALT && abs(lateralSpeed) > 2.2f && speedMs > 6f)) {
+            ((abs(lateralSpeed) / 10f) + (if (input.handbrake) 0.35f else 0f)).coerceIn(0f, 1f)
+        } else 0f
+        val dust = if (surface.producesDust && speedMs > 4f) {
+            (speedMs / 24f).coerceIn(0.15f, 1f)
+        } else 0f
 
         val nextNitro = if (nitroActive) {
             (state.nitroPercent - (24f / nitroMult) * dt).coerceAtLeast(0f)
@@ -322,14 +584,29 @@ class ArcadeVehiclePhysics(
         }
 
         val inPetrolZone = CityWorldLayout.fuelZones.any { zone ->
-            hypot(nextX - zone.x, nextZ - zone.z) <= zone.radius
+            hypot(curX - zone.x, curZ - zone.z) <= zone.radius
         }
         val nextFuel = if (inPetrolZone) {
             (state.fuelPercent + 32f * dt).coerceAtMost(100f)
         } else {
-            val burnRate = (0.14f + input.throttle * 0.24f + (if (nitroActive) 0.25f else 0f))
+            val burnRate = 0.14f + input.throttle * 0.24f + (if (nitroActive) 0.25f else 0f)
             (state.fuelPercent - burnRate * dt).coerceAtLeast(0f)
         }
+        if (inPetrolZone && curHealth < 100f) {
+            curHealth = (curHealth + 24f * dt).coerceAtMost(100f)
+            val fade = max(0f, 1f - 1.2f * dt)
+            curZones = if (curHealth >= 99.5f) {
+                DamageZones()
+            } else {
+                DamageZones(
+                    front = curZones.front * fade,
+                    rear = curZones.rear * fade,
+                    left = curZones.left * fade,
+                    right = curZones.right * fade
+                )
+            }
+        }
+        val nextDmgTier = VehicleDamageTier.fromHealth(curHealth)
 
         val gearLabel = when {
             forwardSpeed < -0.8f -> "R"
@@ -360,21 +637,27 @@ class ArcadeVehiclePhysics(
         val steerVisual = state.steerVisualDeg + (targetSteer - state.steerVisualDeg) * min(1f, 11f * dt)
         val wheelSpin = (state.wheelSpinRad + (forwardSpeed / 0.34f) * dt) % (Math.PI.toFloat() * 2f)
 
-        val targetPitch = if (input.brake > 0.1f && forwardSpeed > 2f) {
+        bumpTimeSec += dt * (4f + speedMs * 0.9f)
+        val surfaceBump = if (speedMs > 1.5f) sin(bumpTimeSec) * surface.bumpAmplitudeDeg else 0f
+        val targetPitch = (if (input.brake > 0.1f && forwardSpeed > 2f) {
             3.2f * input.brake
         } else if (input.throttle > 0.1f) {
             -(1.9f * input.throttle + (if (nitroActive) 1.3f else 0f))
-        } else 0f
+        } else 0f) + surfaceBump
         val targetRoll = -input.steer * (speedKmh / 140f).coerceIn(0f, 1f) * 3.8f
         val smoothPitch = state.bodyPitchDeg + (targetPitch - state.bodyPitchDeg) * min(1f, 8f * dt)
         val smoothRoll = state.bodyRollDeg + (targetRoll - state.bodyRollDeg) * min(1f, 8f * dt)
 
+        val nextLeftSig = if (state.leftSignalOn && abs(signalTurnAccumDeg) <= 68f) true else false
+        val nextRightSig = if (state.rightSignalOn && abs(signalTurnAccumDeg) <= 68f) true else false
+        if (!nextLeftSig && !nextRightSig) signalTurnAccumDeg = 0f
+
         state = state.copy(
-            x = nextX,
-            z = nextZ,
+            x = curX,
+            z = curZ,
             vx = vx,
             vz = vz,
-            yawDeg = newYaw,
+            yawDeg = curYaw,
             speedMs = speedMs,
             speedKmh = speedKmh,
             gearLabel = gearLabel,
@@ -390,7 +673,52 @@ class ArcadeVehiclePhysics(
             isRefueling = inPetrolZone,
             totalDistanceMeters = state.totalDistanceMeters + stepDist,
             driftScore = state.driftScore + driftIncrement,
-            lastImpactIntensity = maxImpact
+            lastImpactIntensity = stepMaxImpact,
+            surfaceType = surface,
+            healthPercent = curHealth,
+            damageTier = nextDmgTier,
+            damageZones = curZones,
+            leftSignalOn = nextLeftSig,
+            rightSignalOn = nextRightSig,
+            isBrakingLights = (input.brake > 0.08f && forwardSpeed > -0.3f) || input.handbrake,
+            isReversingLights = forwardSpeed < -0.5f || (gearLabel == "R"),
+            tireSlipIntensity = tireSlip,
+            dustIntensity = dust,
+            weatherMode = weatherMode
+        )
+        return stepMaxImpact
+    }
+
+    private fun computeImpactDamage(
+        closingSpeedMs: Float,
+        hardness: Float,
+        massKg: Float
+    ): Float {
+        val excess = (closingSpeedMs - 3.2f).coerceAtLeast(0f)
+        val massWeight = (0.70f + massKg / 3200f).coerceIn(0.8f, 1.45f)
+        return (excess * 1.45f * hardness * massWeight).coerceIn(0f, 38f)
+    }
+
+    private fun applyDirectionalDamage(
+        zones: DamageZones,
+        nx: Float,
+        nz: Float,
+        yawDeg: Float,
+        dmg: Float
+    ): DamageZones {
+        val rad = Math.toRadians(yawDeg.toDouble()).toFloat()
+        val fwdX = sin(rad)
+        val fwdZ = cos(rad)
+        val rightX = cos(rad)
+        val rightZ = -sin(rad)
+        // Normal points FROM obstacle INTO car, so -normal points FROM car INTO impact zone
+        val hitFwd = -(nx * fwdX + nz * fwdZ)
+        val hitRight = -(nx * rightX + nz * rightZ)
+        return DamageZones(
+            front = if (hitFwd > 0.35f) (zones.front + dmg * 0.03f).coerceAtMost(1f) else zones.front,
+            rear = if (hitFwd < -0.35f) (zones.rear + dmg * 0.03f).coerceAtMost(1f) else zones.rear,
+            right = if (hitRight > 0.35f) (zones.right + dmg * 0.03f).coerceAtMost(1f) else zones.right,
+            left = if (hitRight < -0.35f) (zones.left + dmg * 0.03f).coerceAtMost(1f) else zones.left
         )
     }
 
@@ -410,28 +738,29 @@ class ArcadeVehiclePhysics(
             input.brake > 0.1f -> -1.5f
             else -> 0f
         }
-        var nextX = (state.charX + fwdX * moveDir * dt).coerceIn(-CityWorldLayout.WORLD_LIMIT, CityWorldLayout.WORLD_LIMIT)
-        var nextZ = (state.charZ + fwdZ * moveDir * dt).coerceIn(-CityWorldLayout.WORLD_LIMIT, CityWorldLayout.WORLD_LIMIT)
+        var nextX = (state.charX + fwdX * moveDir * dt).coerceIn(-CityWorldLayout.WORLD_LIMIT + 0.5f, CityWorldLayout.WORLD_LIMIT - 0.5f)
+        var nextZ = (state.charZ + fwdZ * moveDir * dt).coerceIn(-CityWorldLayout.WORLD_LIMIT + 0.5f, CityWorldLayout.WORLD_LIMIT - 0.5f)
 
-        // Simple solid prop push-out
         val charRadius = 0.45f
-        for (prop in CityWorldLayout.allSolidColliders) {
-            if (prop.colliderHalfWidth <= 0f || prop.colliderHalfDepth <= 0f) continue
-            val minX = prop.x - prop.colliderHalfWidth - charRadius
-            val maxX = prop.x + prop.colliderHalfWidth + charRadius
-            val minZ = prop.z - prop.colliderHalfDepth - charRadius
-            val maxZ = prop.z + prop.colliderHalfDepth + charRadius
-            if (nextX in minX..maxX && nextZ in minZ..maxZ) {
-                val pL = nextX - minX
-                val pR = maxX - nextX
-                val pT = nextZ - minZ
-                val pB = maxZ - nextZ
-                when (minOf(pL, pR, pT, pB)) {
-                    pL -> nextX = minX
-                    pR -> nextX = maxX
-                    pT -> nextZ = minZ
-                    else -> nextZ = maxZ
-                }
+        val charObb = ObbShape(
+            id = "player_char",
+            layer = CollisionLayer.PEDESTRIAN,
+            centerX = nextX,
+            centerZ = nextZ,
+            halfWidth = charRadius,
+            halfDepth = charRadius,
+            yawDeg = 0f
+        )
+        staticGrid.queryAabb(
+            nextX - 1.5f, nextZ - 1.5f,
+            nextX + 1.5f, nextZ + 1.5f,
+            broadPhaseScratch
+        )
+        for (i in broadPhaseScratch.indices) {
+            val contact = CollisionDetector.detect(charObb, broadPhaseScratch[i])
+            if (contact != null) {
+                nextX += contact.normalX * contact.penetration
+                nextZ += contact.normalZ * contact.penetration
             }
         }
 
@@ -448,7 +777,8 @@ class ArcadeVehiclePhysics(
             totalDistanceMeters = state.totalDistanceMeters + stepDist,
             isNearParkedVehicle = distToCar <= 4.8f,
             rpmNorm = 0.12f,
-            lastImpactIntensity = 0f
+            lastImpactIntensity = 0f,
+            surfaceType = SurfaceMap.sampleSurface(nextX, nextZ, state.weatherMode)
         )
     }
 }

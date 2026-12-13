@@ -1,42 +1,46 @@
 # PDG Racing — Performance & Optimization Architecture Report
 
 **Target Architecture:** Landscape Native Android (`minSdk = 26`, `compileSdk = 36`, Google Filament `1.68.4`).  
-**Important Note:** Because this server container provides no GPU emulator or physical Android device, **runtime FPS, frame-time percentiles, and VRAM footprints are architectural design targets and have not yet been benchmarked on physical hardware**.
+**Important Note:** Because this server container provides no GPU emulator or physical Android device, **runtime FPS, frame-time percentiles, and VRAM footprints remain architectural design targets and have not yet been benchmarked on physical hardware**.
 
 ---
 
-## 1. 3D Asset & GPU Optimization Strategies Implemented
+## 1. CPU Physics, Collision & Allocation Optimization
+
+### Spatial Hashing & Deterministic Broad Phase (`SpatialHashGrid`)
+- Static world geometry (6 buildings, 4 bus stops, 24 palm trunks, 16 street light poles, 6 traffic light poles, 6 traffic signs, 36 perimeter barriers, and 4 continuous boundary walls) is pre-indexed once into a uniform `12m × 12m` `SpatialHashGrid`.
+- Both `ArcadeVehiclePhysics` substeps, `TrafficAndPedestrianSim` overlap resolution, and `CameraController` obstruction raycasts query only overlapping spatial buckets instead of scanning every prop on every substep.
+
+### Fixed-Timestep & Swept Substep Caps
+- Physics runs at `1/120f` with delta clamped at `50 ms` (`0.05f`) and CCD substeps bounded at `MAX_SUBSTEP_DIST = 0.32f` (hard-capped at `12` substeps/tick), preventing spiral-of-death CPU spikes during GC pauses or background stalls.
+
+### Ring-Buffered VFX Pool (`TireEffectsPool`)
+- Tire skid marks (`36` quad instances) and tire smoke / coastal dust / impact puffs (`18` ellipsoid instances) are pre-allocated and recycled in-place via ring buffers with transform scaling/toggling—eliminating runtime `.glb` buffer allocations or `AssetLoader` churn during intense drifts or crashes.
+
+---
+
+## 2. 3D Asset & GPU Optimization Strategies Implemented
 
 ### Geometry & Texture Instancing (`GlbAssetLoader.createInstancedAsset`)
-- Modular urban props are loaded into CPU `ByteBuffer` once per unique `.glb` path on `Dispatchers.IO`, uploaded via Filament's `AssetLoader.createInstancedAsset(buffer, instances)`, and immediately freed from CPU source buffers via `asset.releaseSourceData()`.
-- Instanced scene groups:
-  - `road-intersection-4way.glb`: 9 instances (1 mesh/texture upload)
-  - `road-segment.glb`: 36 instances (1 mesh/texture upload)
-  - `small-retail-shop-building.glb`: 4 instances (1 upload)
-  - `petrol-station.glb`: 2 instances (1 upload)
-  - `bus-stop-shelter.glb`: 4 instances (1 upload)
-  - `palm-tree.glb`: 16–24 instances depending on quality tier (1 upload)
-  - `street-light.glb`: 8–16 instances depending on quality tier (1 upload)
-  - `traffic-light.glb`: 6 instances (1 upload)
-  - `traffic-sign-set.glb`: 0–6 instanced roadside signs (`HIGH`/`MEDIUM`; omitted on `LOW`), each isolating a single sign post & plate via node transforms without duplicating `.glb` assets.
+- Modular urban props, signs, street lights, traffic lights, palm trees, buildings, and concrete perimeter barriers are uploaded once per `.glb` / procedural template and rendered via Filament instances with immediate CPU source release (`asset.releaseSourceData()`).
 
-### Lightweight Procedural Attachments & Failure Caching
-- Single-mesh vehicles (`angkot-minivan.glb` & `black-suv.glb`) mount 4 shared lightweight procedural wheel discs (`< 4 KB` glTF buffer) and a low-poly **Daladala** roof route board without loading heavy external wheel packs.
-- `DrivingWorldScene` records permanently failing `.glb` decoder paths (`failedAssetPaths`, such as `casual-walker.glb` on builds missing meshopt/KTX2 runtime decoders) so failing decoders are **never retried on subsequent frames** or spawn entries.
+### Non-Destructive Material & Lamp Attachment Sharing
+- Vehicle paint and PBR finish tuning (`VehicleMaterialStyler`) mutates `FilamentAsset` material instances in-place without duplicating meshes or textures.
+- Procedural lamp pods and `WheelPoseCalculator` wheel discs reuse tiny `< 4 KB` binary glTF templates cached on load.
 
-### Scalable Graphics Tiers (`FilamentEngineHost.applyQuality`)
-- **LOW:** Disables shadow casting (`setShadowingEnabled(false)`), disables anti-aliasing (`AntiAliasing.NONE`) and dithering, enables Filament Dynamic Resolution (`0.70f..0.85f`), and omits `isLowDetailOptional` roadside props (outer perimeter palms, secondary street lights, and roadside traffic signs).
-- **MEDIUM (Default):** Enables PCF directional shadows (`mapSize = 1024`, 2 cascades), `AntiAliasing.FXAA`, and adaptive Dynamic Resolution (`0.85f..1.0f`).
-- **HIGH:** Enables PCF directional shadows (`mapSize = 2048`, `FXAA`, `TEMPORAL` dithering) at native `1.0x` resolution.
+### Scalable Graphics Tiers & Weather Presets (`FilamentEngineHost`)
+- `LOW` disables shadows, anti-aliasing, and dithering, enables dynamic resolution (`0.70f..0.85f`), and omits optional roadside props/signs.
+- `MEDIUM` enables `1024` PCF shadows and `FXAA` with dynamic resolution (`0.85f..1.0f`).
+- `HIGH` enables `2048` PCF shadows, `FXAA`, and `TEMPORAL` dithering at native resolution.
+- `WeatherMode` (`CLEAR`, `CLOUDY`, `LIGHT_RAIN`) updates skybox/sun light energy and Filament fog parameters cleanly in-place.
 
-### Memory, Concurrency & Lifecycle Safety
-- **Choreographer Callback Deduplication:** `GameEngine.start()`, `GarageShowcaseRenderer.onResume()`, and `AssetInspectorRenderer.onResume()` cancel any pending `FrameCallback` before scheduling, eliminating duplicate render/physics callbacks across pause/resume cycles.
-- **Asset Release on Decoder Failure:** `GlbAssetLoader` releases partially created `FilamentAsset` native handles if `resourceLoader.loadResources(asset)` fails, and detaches/destroys showcase assets whenever switching garage/inspector models.
-- **UI Recomposition Isolation:** `GameEngine` runs physics and camera updates at display vsync while throttling HUD `StateFlow` emissions to ~20 Hz (`50 ms`).
+### Memory, Concurrency & UI Isolation
+- Choreographer duplicate-callback guards in `GameEngine`, `GarageShowcaseRenderer`, and `AssetInspectorRenderer`.
+- `GameEngine` runs simulation/camera at vsync while throttling Compose `StateFlow` HUD emissions to ~20 Hz (`50 ms`), plus `Modifier.safeDrawingPadding()` and `BoxWithConstraints` avoiding redundant layout passes.
 
 ---
 
-## 2. Recommended Next Benchmarking Steps on Physical Hardware
-1. Profile `DrivingScreen` on a mid-tier Mali/Adreno Android device (`adb shell dumpsys gfxinfo`) across `LOW`, `MEDIUM`, and `HIGH` presets.
-2. Verify `mid-engine-supercar.glb` (`108,814` triangles) frame times when player and rival supercars appear simultaneously in `Apex Intersection Duel`.
-3. Consider Blender LOD1 decimation for `mid-engine-supercar.glb` if entry-level Mali GPUs dip below 30 FPS on `MEDIUM`.
+## 3. Recommended Next Benchmarking Steps on Physical Hardware
+1. Profile `DrivingScreen` on a mid-tier Mali/Adreno Android device (`adb shell dumpsys gfxinfo`) across `LOW`, `MEDIUM`, and `HIGH` presets, especially under `LIGHT_RAIN` + drift `TireEffectsPool` activity.
+2. Verify `mid-engine-supercar.glb` (`108,814` triangles) frame times when player, traffic, and rival vehicles share the screen.
+3. Evaluate offline Blender LOD1 decimation for `mid-engine-supercar.glb` if entry-level GPUs dip below 30 FPS on `MEDIUM`.

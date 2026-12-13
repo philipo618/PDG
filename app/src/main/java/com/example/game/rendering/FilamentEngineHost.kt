@@ -188,6 +188,56 @@ class FilamentEngineHost(
         return tex
     }
 
+    fun applyWeather(weather: com.example.data.local.WeatherMode) {
+        if (!isDaylightOutdoor) return
+        val keyInst = engine.lightManager.getInstance(keyLightEntity)
+        val rimInst = engine.lightManager.getInstance(rimLightEntity)
+
+        skybox?.let { engine.destroySkybox(it) }
+        skybox = when (weather) {
+            com.example.data.local.WeatherMode.CLEAR ->
+                Skybox.Builder().color(0.42f, 0.70f, 0.92f, 1.0f).build(engine)
+            com.example.data.local.WeatherMode.CLOUDY ->
+                Skybox.Builder().color(0.50f, 0.56f, 0.63f, 1.0f).build(engine)
+            com.example.data.local.WeatherMode.LIGHT_RAIN ->
+                Skybox.Builder().color(0.32f, 0.39f, 0.47f, 1.0f).build(engine)
+        }
+        scene.skybox = skybox
+
+        when (weather) {
+            com.example.data.local.WeatherMode.CLEAR -> {
+                if (keyInst != 0) {
+                    engine.lightManager.setColor(keyInst, 1.0f, 0.96f, 0.88f)
+                    engine.lightManager.setIntensity(keyInst, 115_000f)
+                }
+                if (rimInst != 0) {
+                    engine.lightManager.setIntensity(rimInst, 28_000f)
+                }
+                indirectLight?.intensity = 40_000f
+            }
+            com.example.data.local.WeatherMode.CLOUDY -> {
+                if (keyInst != 0) {
+                    engine.lightManager.setColor(keyInst, 0.90f, 0.93f, 0.98f)
+                    engine.lightManager.setIntensity(keyInst, 78_000f)
+                }
+                if (rimInst != 0) {
+                    engine.lightManager.setIntensity(rimInst, 36_000f)
+                }
+                indirectLight?.intensity = 34_000f
+            }
+            com.example.data.local.WeatherMode.LIGHT_RAIN -> {
+                if (keyInst != 0) {
+                    engine.lightManager.setColor(keyInst, 0.78f, 0.85f, 0.95f)
+                    engine.lightManager.setIntensity(keyInst, 56_000f)
+                }
+                if (rimInst != 0) {
+                    engine.lightManager.setIntensity(rimInst, 42_000f)
+                }
+                indirectLight?.intensity = 29_000f
+            }
+        }
+    }
+
     fun applyQuality(preset: GraphicsQuality) {
         val keyInst = engine.lightManager.getInstance(keyLightEntity)
         when (preset) {

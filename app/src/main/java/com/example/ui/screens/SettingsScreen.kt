@@ -247,6 +247,22 @@ fun SettingsScreen(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    CycleSettingRow(
+                        label = strings.weatherLabel,
+                        valueText = if (draft.language == AppLanguage.KISWAHILI) draft.weatherMode.labelSw else draft.weatherMode.labelEn,
+                        testTag = "settings_weather_cycle",
+                        onPrev = {
+                            val entries = com.example.data.local.WeatherMode.entries
+                            val idx = (entries.indexOf(draft.weatherMode) - 1 + entries.size) % entries.size
+                            draft = draft.copy(weatherMode = entries[idx])
+                        },
+                        onNext = {
+                            val entries = com.example.data.local.WeatherMode.entries
+                            val idx = (entries.indexOf(draft.weatherMode) + 1) % entries.size
+                            draft = draft.copy(weatherMode = entries[idx])
+                        }
+                    )
+
                     ToggleSettingRow(
                         label = strings.soundEffects,
                         checked = draft.soundEnabled,

@@ -66,7 +66,9 @@ class CareerRepository(private val dao: PdgDao) {
                 dao.upsertVehicle(
                     VehicleUnlockEntity(
                         vehicleId = spec.id,
-                        unlocked = spec.price == 0
+                        unlocked = spec.price == 0,
+                        paintColorId = spec.defaultPaintColorId,
+                        paintFinishId = spec.defaultPaintFinishId
                     )
                 )
             }
@@ -101,6 +103,27 @@ class CareerRepository(private val dao: PdgDao) {
         }
     }
 
+    suspend fun setVehicleAppearance(
+        vehicleId: String,
+        paintColorId: String,
+        paintFinishId: String
+    ) = writeMutex.withLock {
+        ensureSeededUnlocked()
+        val spec = VehicleCatalog.byId(vehicleId)
+        val existing = dao.getVehicleOnce(vehicleId) ?: VehicleUnlockEntity(
+            vehicleId = spec.id,
+            unlocked = spec.price == 0,
+            paintColorId = spec.defaultPaintColorId,
+            paintFinishId = spec.defaultPaintFinishId
+        )
+        dao.upsertVehicle(
+            existing.copy(
+                paintColorId = paintColorId,
+                paintFinishId = paintFinishId
+            )
+        )
+    }
+
     suspend fun unlockVehicle(spec: VehicleSpec): Boolean = writeMutex.withLock {
         ensureSeededUnlocked()
         val p = dao.getProfileOnce() ?: CareerProfileEntity()
@@ -112,7 +135,12 @@ class CareerRepository(private val dao: PdgDao) {
         if (p.credits < spec.price) return@withLock false
         dao.upsertProfile(p.copy(credits = p.credits - spec.price, selectedVehicleId = spec.id))
         dao.upsertVehicle(
-            (existing ?: VehicleUnlockEntity(spec.id, unlocked = true)).copy(unlocked = true)
+            (existing ?: VehicleUnlockEntity(
+                vehicleId = spec.id,
+                unlocked = true,
+                paintColorId = spec.defaultPaintColorId,
+                paintFinishId = spec.defaultPaintFinishId
+            )).copy(unlocked = true)
         )
         true
     }

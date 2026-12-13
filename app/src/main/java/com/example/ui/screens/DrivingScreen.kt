@@ -247,6 +247,15 @@ fun DrivingScreen(
                     clearTouchInputs()
                     engineRef?.toggleOnFootMode()
                 },
+                onToggleHeadlights = {
+                    engineRef?.toggleHeadlights()
+                },
+                onToggleLeftSignal = {
+                    engineRef?.toggleLeftIndicator()
+                },
+                onToggleRightSignal = {
+                    engineRef?.toggleRightIndicator()
+                },
                 onRestartMission = {
                     onClearResult()
                     isPaused = false

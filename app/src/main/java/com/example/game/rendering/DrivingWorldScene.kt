@@ -7,10 +7,12 @@ import com.example.game.missions.MissionSpec
 import com.example.game.missions.MissionType
 import com.example.game.physics.VehiclePhysicsState
 import com.example.game.scene.SceneGraphManager
+import com.example.game.vehicle.VehicleLampPods
 import com.example.game.vehicle.VehicleSpec
 import com.example.game.world.CityWorldLayout
 import com.example.game.world.PedestrianAgentState
 import com.example.game.world.TrafficAgentState
+import com.example.game.world.TrafficSignalPhase
 import com.example.game.world.WorldPropPlacement
 import com.example.utils.GlbProceduralGeometry
 import com.google.android.filament.Engine
@@ -35,13 +37,16 @@ class DrivingWorldScene(
 ) {
     companion object {
         private const val TAG = "PDG_WORLD"
-        private val SIGN_PREFIXES = listOf("crossing", "noparking", "oneway", "speed30", "yield")
     }
 
     private val singleAssets = mutableListOf<FilamentAsset>()
     private val instancedAssets = mutableListOf<InstancedGlbResult>()
     private val playerAttachments = mutableListOf<FilamentAsset>()
     private val trafficRoofOverlays = mutableMapOf<String, FilamentAsset>()
+    private var trafficLightInstancedAsset: FilamentAsset? = null
+    private var lastSignalPhase: TrafficSignalPhase? = null
+
+    val tireEffectsPool = TireEffectsPool(loader, sceneGraph)
 
     var playerAsset: FilamentAsset? = null
         private set
@@ -53,7 +58,6 @@ class DrivingWorldScene(
     private val trafficAssets = mutableMapOf<String, FilamentAsset>()
     private val pedestrianAssets = mutableListOf<MountedPedestrianAsset>()
 
-    // Track permanently failed asset decoders so they are never retried on subsequent frames
     private val failedAssetPaths = mutableSetOf<String>()
 
     var pedestrianFallbackTriggered: Boolean = false
@@ -64,7 +68,7 @@ class DrivingWorldScene(
         playerSpec: VehicleSpec,
         trafficAgents: List<TrafficAgentState>,
         pedestrians: List<PedestrianAgentState>,
-        onPlayerLoaded: (FilamentAsset, List<FilamentAsset>, FilamentAsset?) -> Unit
+        onPlayerLoaded: (FilamentAsset, List<FilamentAsset>, FilamentAsset?, VehicleLampPods) -> Unit
     ) = coroutineScope {
         val uniquePaths = buildSet {
             add("game/models/04_INTERSECTIONS/road-intersection-4way.glb")
@@ -111,12 +115,21 @@ class DrivingWorldScene(
         mountPropGroup(CityWorldLayout.busStops, buffers, castShadows = buildingCast, receiveShadows = true, quality = quality)
         mountPropGroup(CityWorldLayout.palmTrees, buffers, castShadows = buildingCast, receiveShadows = false, quality = quality)
         mountPropGroup(CityWorldLayout.streetLights, buffers, castShadows = false, receiveShadows = false, quality = quality)
-        mountPropGroup(CityWorldLayout.trafficLights, buffers, castShadows = false, receiveShadows = false, quality = quality)
+        trafficLightInstancedAsset = mountPropGroup(
+            CityWorldLayout.trafficLights,
+            buffers,
+            castShadows = false,
+            receiveShadows = false,
+            quality = quality
+        )
         if (quality != GraphicsQuality.LOW) {
             mountIsolatedTrafficSigns(CityWorldLayout.trafficSigns, buffers)
         }
 
-        // 4. Emerald Petrol Refuel Bay pads
+        // 3b. Perimeter concrete Jersey barriers around the district bounds
+        mountPerimeterBarriers()
+
+        // 4. Emerald Petrol Refuel & Repair Bay pads
         CityWorldLayout.fuelZones.forEachIndexed { idx, zone ->
             loader.createAndUploadAsset(
                 GlbProceduralGeometry.buildBeaconCylinderGlb(
@@ -154,7 +167,10 @@ class DrivingWorldScene(
             sceneGraph.setTransform(beacon.root, 0f, -30f, 0f)
         }
 
-        // 6. Player Vehicle + procedural wheel rims / Daladala overlay
+        // 6. Pooled skid marks & tire/dust/damage smoke
+        tireEffectsPool.initPool()
+
+        // 7. Player Vehicle + procedural wheel rims / Daladala overlay / dynamic lamp pods
         buffers[playerSpec.assetRelativePath]?.let { buf ->
             loader.createAndUploadAsset(
                 buf,
@@ -164,12 +180,12 @@ class DrivingWorldScene(
             ).getOrNull()?.let { asset ->
                 playerAsset = asset
                 sceneGraph.attachAsset(asset)
-                val (wheels, roofSign) = buildPlayerVehicleAttachments(playerSpec)
-                onPlayerLoaded(asset, wheels, roofSign)
+                val (wheels, roofSign, lamps) = buildPlayerVehicleAttachments(playerSpec)
+                onPlayerLoaded(asset, wheels, roofSign, lamps)
             }
         }
 
-        // 7. Player On-Foot Character (casual-man.glb parked off-stage until Exit pressed)
+        // 8. Player On-Foot Character (casual-man.glb parked off-stage until Exit pressed)
         buffers["game/models/02_CHARACTERS/casual-man.glb"]?.let { buf ->
             loader.createAndUploadAsset(
                 buf,
@@ -183,7 +199,7 @@ class DrivingWorldScene(
             }
         }
 
-        // 8. AI Traffic Vehicles (+ Daladala roof route board on Angkot shuttles)
+        // 9. AI Traffic Vehicles (+ varied PBR colors & Daladala roof route board)
         trafficAgents.forEach { agent ->
             buffers[agent.assetPath]?.let { buf ->
                 loader.createAndUploadAsset(
@@ -195,6 +211,7 @@ class DrivingWorldScene(
                     trafficAssets[agent.id] = asset
                     sceneGraph.attachAsset(asset)
                     sceneGraph.setTransform(asset.root, agent.x, agent.y, agent.z, agent.yawDeg, scale = agent.scale)
+                    VehicleMaterialStyler.applyAiTrafficVariation(asset, agent.id)
 
                     if (agent.assetPath.contains("angkot-minivan")) {
                         loader.createAndUploadAsset(
@@ -209,7 +226,7 @@ class DrivingWorldScene(
             }
         }
 
-        // 9. Sidewalk Pedestrians (explicit guard + fallback for EXT_meshopt_compression / KHR_texture_basisu)
+        // 10. Sidewalk Pedestrians
         pedestrians.forEach { ped ->
             var usedFallback = false
             var pedAsset: FilamentAsset? = null
@@ -248,12 +265,34 @@ class DrivingWorldScene(
             if (pedAsset != null) {
                 pedestrianAssets.add(MountedPedestrianAsset(ped.id, pedAsset, usedFallback))
                 sceneGraph.attachAsset(pedAsset)
-                sceneGraph.setTransform(pedAsset.root, ped.x, 0.05f, ped.z, ped.yawDeg, scale = ped.route.scale)
+                sceneGraph.setTransform(pedAsset.root, ped.x, 0.05f, ped.z + ped.avoidShiftZ, ped.yawDeg, scale = ped.route.scale)
             }
         }
     }
 
-    private fun buildPlayerVehicleAttachments(spec: VehicleSpec): Pair<List<FilamentAsset>, FilamentAsset?> {
+    private fun mountPerimeterBarriers() {
+        val placements = CityWorldLayout.perimeterBarriers
+        if (placements.isEmpty()) return
+        val barrierBuf = GlbProceduralGeometry.buildConcreteBarrierGlb()
+        loader.createInstancedAsset(
+            buffer = barrierBuf,
+            count = placements.size,
+            castShadows = false,
+            receiveShadows = true,
+            debugName = "perimeter_barriers"
+        ).getOrNull()?.let { result ->
+            instancedAssets.add(result)
+            sceneGraph.attachInstancedAsset(result.asset, result.instances)
+            result.instances.forEachIndexed { idx, inst ->
+                val p = placements[idx]
+                sceneGraph.setTransform(inst.root, p.x, 0f, p.z, yawDeg = p.yawDeg, scale = 1f)
+            }
+        }
+    }
+
+    private fun buildPlayerVehicleAttachments(
+        spec: VehicleSpec
+    ): Triple<List<FilamentAsset>, FilamentAsset?, VehicleLampPods> {
         playerAttachments.forEach {
             sceneGraph.detachAsset(it)
             loader.destroyAsset(it)
@@ -287,17 +326,52 @@ class DrivingWorldScene(
             }
         } else null
 
-        return wheels to roofSign
+        fun attachPod(name: String, r: Float, g: Float, b: Float, hw: Float = 0.13f, hh: Float = 0.055f): FilamentAsset? {
+            return loader.createAndUploadAsset(
+                GlbProceduralGeometry.buildLampPodGlb(halfW = hw, halfH = hh, halfD = 0.05f, r = r, g = g, b = b, emissiveScale = 2.0f),
+                castShadows = false,
+                receiveShadows = false,
+                debugName = name
+            ).getOrNull()?.also {
+                playerAttachments.add(it)
+                sceneGraph.attachAsset(it)
+                sceneGraph.setTransform(it.root, 0f, -45f, 0f)
+            }
+        }
+
+        val lamps = VehicleLampPods(
+            headLeft = attachPod("head_L", 1.0f, 0.96f, 0.86f, hw = 0.14f, hh = 0.06f),
+            headRight = attachPod("head_R", 1.0f, 0.96f, 0.86f, hw = 0.14f, hh = 0.06f),
+            brakeLeft = attachPod("brake_L", 0.98f, 0.10f, 0.10f, hw = 0.13f, hh = 0.055f),
+            brakeRight = attachPod("brake_R", 0.98f, 0.10f, 0.10f, hw = 0.13f, hh = 0.055f),
+            reverseLamp = attachPod("rev_L", 0.95f, 0.97f, 1.0f, hw = 0.10f, hh = 0.045f),
+            indicatorLeft = attachPod("ind_L", 1.0f, 0.65f, 0.05f, hw = 0.09f, hh = 0.05f),
+            indicatorRight = attachPod("ind_R", 1.0f, 0.65f, 0.05f, hw = 0.09f, hh = 0.05f)
+        )
+
+        return Triple(wheels, roofSign, lamps)
     }
 
     fun updateDynamicActors(
+        dt: Float,
         mission: MissionSpec,
         checkpointIndex: Int,
         beaconSpinDeg: Float,
         trafficAgents: List<TrafficAgentState>,
         pedestrians: List<PedestrianAgentState>,
-        playerState: VehiclePhysicsState
+        playerState: VehiclePhysicsState,
+        playerSpec: VehicleSpec,
+        signalPhase: TrafficSignalPhase
     ) {
+        if (lastSignalPhase != signalPhase) {
+            lastSignalPhase = signalPhase
+            trafficLightInstancedAsset?.let { asset ->
+                VehicleMaterialStyler.updateTrafficSignalLens(asset, signalPhase)
+            }
+        }
+
+        tireEffectsPool.update(dt, playerState, playerSpec)
+
         checkpointBeacon?.let { beacon ->
             val cp = mission.checkpoints.getOrNull(checkpointIndex)
             if (mission.type == MissionType.FREE_ROAM || cp == null) {
@@ -367,7 +441,7 @@ class DrivingWorldScene(
                 entity = mounted.asset.root,
                 x = ped.x,
                 y = 0.05f,
-                z = ped.z,
+                z = (ped.z + ped.avoidShiftZ).coerceIn(-CityWorldLayout.WORLD_LIMIT, CityWorldLayout.WORLD_LIMIT),
                 yawDeg = ped.yawDeg,
                 scale = ped.route.scale
             )
@@ -449,7 +523,8 @@ class DrivingWorldScene(
         castShadows: Boolean,
         receiveShadows: Boolean,
         quality: GraphicsQuality
-    ) {
+    ): FilamentAsset? {
+        var firstMounted: FilamentAsset? = null
         placements.groupBy { it.relativePath }.forEach { (path, group) ->
             val buf = buffers[path] ?: return@forEach
             val activePlacements = if (quality == GraphicsQuality.LOW) {
@@ -467,6 +542,7 @@ class DrivingWorldScene(
                 debugName = path
             ).getOrNull()?.let { result ->
                 instancedAssets.add(result)
+                if (firstMounted == null) firstMounted = result.asset
                 sceneGraph.attachInstancedAsset(result.asset, result.instances)
                 result.instances.forEachIndexed { idx, instance ->
                     val p = activePlacements[idx]
@@ -481,9 +557,12 @@ class DrivingWorldScene(
                 }
             }
         }
+        return firstMounted
     }
 
     fun release() {
+        tireEffectsPool.release()
+
         checkpointBeacon?.let {
             sceneGraph.detachAsset(it)
             loader.destroyAsset(it)
@@ -537,6 +616,7 @@ class DrivingWorldScene(
             loader.destroyAsset(it)
         }
         singleAssets.clear()
+        trafficLightInstancedAsset = null
     }
 }
 

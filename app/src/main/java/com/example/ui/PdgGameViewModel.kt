@@ -108,6 +108,12 @@ class PdgGameViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun setVehicleAppearance(vehicleId: String, colorId: String, finishId: String) {
+        viewModelScope.launch {
+            careerRepo.setVehicleAppearance(vehicleId, colorId, finishId)
+        }
+    }
+
     fun clearActionMessage() {
         _actionMessage.value = null
     }

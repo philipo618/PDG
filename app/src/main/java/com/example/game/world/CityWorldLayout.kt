@@ -1,5 +1,11 @@
 package com.example.game.world
 
+import com.example.game.physics.CollisionLayer
+import com.example.game.physics.CollisionShape
+import com.example.game.physics.CylinderShape
+import com.example.game.physics.ObbShape
+import com.example.game.physics.SpatialHashGrid
+
 data class WorldPropPlacement(
     val relativePath: String,
     val x: Float,
@@ -12,6 +18,13 @@ data class WorldPropPlacement(
     val isLowDetailOptional: Boolean = false,
     val signNodePrefix: String? = null,
     val signLocalOffsetX: Float = 0f
+)
+
+data class BarrierPlacement(
+    val x: Float,
+    val z: Float,
+    val yawDeg: Float,
+    val length: Float = 10.8f
 )
 
 data class TrafficRouteNode(val x: Float, val z: Float)
@@ -99,47 +112,50 @@ object CityWorldLayout {
         FuelZone(x = 21f, z = 25f, radius = 7.5f)
     )
 
+    // Note: small-retail-shop-building.glb raw bounds: [-0.935..0.941] x [-0.642..0.641]
+    // petrol-station.glb raw bounds: [-0.948..0.950] x [-0.811..0.810]
     val buildings: List<WorldPropPlacement> by lazy {
         listOf(
             WorldPropPlacement(
                 relativePath = "game/models/13_PETROL_STATION/petrol-station.glb",
                 x = -21f, y = 2.95f, z = -24f, yawDeg = 180f, scale = 5.4f,
-                colliderHalfWidth = 4.5f, colliderHalfDepth = 3.8f
+                colliderHalfWidth = 5.05f, colliderHalfDepth = 4.30f
             ),
             WorldPropPlacement(
                 relativePath = "game/models/05_BUILDINGS/small-retail-shop-building.glb",
                 x = 17f, y = 2.95f, z = -22f, yawDeg = 180f, scale = 5.4f,
-                colliderHalfWidth = 4.6f, colliderHalfDepth = 3.2f
+                colliderHalfWidth = 5.00f, colliderHalfDepth = 3.45f
             ),
             WorldPropPlacement(
                 relativePath = "game/models/05_BUILDINGS/small-retail-shop-building.glb",
                 x = 28f, y = 2.95f, z = -17f, yawDeg = 270f, scale = 5.0f,
-                colliderHalfWidth = 3.2f, colliderHalfDepth = 4.4f
+                colliderHalfWidth = 4.65f, colliderHalfDepth = 3.20f
             ),
             WorldPropPlacement(
                 relativePath = "game/models/05_BUILDINGS/small-retail-shop-building.glb",
                 x = -22f, y = 2.95f, z = 21f, yawDeg = 0f, scale = 5.4f,
-                colliderHalfWidth = 4.6f, colliderHalfDepth = 3.2f
+                colliderHalfWidth = 5.00f, colliderHalfDepth = 3.45f
             ),
             WorldPropPlacement(
                 relativePath = "game/models/13_PETROL_STATION/petrol-station.glb",
                 x = 21f, y = 2.95f, z = 18f, yawDeg = 0f, scale = 5.0f,
-                colliderHalfWidth = 4.2f, colliderHalfDepth = 3.5f
+                colliderHalfWidth = 4.70f, colliderHalfDepth = 4.00f
             ),
             WorldPropPlacement(
                 relativePath = "game/models/05_BUILDINGS/small-retail-shop-building.glb",
                 x = 24f, y = 2.95f, z = 29f, yawDeg = 0f, scale = 5.2f,
-                colliderHalfWidth = 4.5f, colliderHalfDepth = 3.2f
+                colliderHalfWidth = 4.85f, colliderHalfDepth = 3.30f
             )
         )
     }
 
+    // bus-stop-shelter.glb raw bounds: [-0.961..0.961] x [-0.585..0.579]
     val busStops: List<WorldPropPlacement> by lazy {
         listOf(
-            WorldPropPlacement("game/models/08_BUS_STOPS/bus-stop-shelter.glb", -16f, 1.85f, -34.8f, 180f, 2.1f, 1.8f, 1.2f),
-            WorldPropPlacement("game/models/08_BUS_STOPS/bus-stop-shelter.glb", 22f, 1.85f, -34.8f, 180f, 2.1f, 1.8f, 1.2f),
-            WorldPropPlacement("game/models/08_BUS_STOPS/bus-stop-shelter.glb", -16f, 1.85f, 34.8f, 0f, 2.1f, 1.8f, 1.2f),
-            WorldPropPlacement("game/models/08_BUS_STOPS/bus-stop-shelter.glb", 22f, 1.85f, 34.8f, 0f, 2.1f, 1.8f, 1.2f)
+            WorldPropPlacement("game/models/08_BUS_STOPS/bus-stop-shelter.glb", -16f, 1.85f, -34.8f, 180f, 2.1f, 1.98f, 1.22f),
+            WorldPropPlacement("game/models/08_BUS_STOPS/bus-stop-shelter.glb", 22f, 1.85f, -34.8f, 180f, 2.1f, 1.98f, 1.22f),
+            WorldPropPlacement("game/models/08_BUS_STOPS/bus-stop-shelter.glb", -16f, 1.85f, 34.8f, 0f, 2.1f, 1.98f, 1.22f),
+            WorldPropPlacement("game/models/08_BUS_STOPS/bus-stop-shelter.glb", 22f, 1.85f, 34.8f, 0f, 2.1f, 1.98f, 1.22f)
         )
     }
 
@@ -160,8 +176,8 @@ object CityWorldLayout {
                 z = z,
                 yawDeg = (idx * 47f) % 360f,
                 scale = 4.2f,
-                colliderHalfWidth = 0.7f,
-                colliderHalfDepth = 0.7f,
+                colliderHalfWidth = 0.65f,
+                colliderHalfDepth = 0.65f,
                 isLowDetailOptional = idx >= 16
             )
         }
@@ -170,42 +186,145 @@ object CityWorldLayout {
     val streetLights: List<WorldPropPlacement> by lazy {
         buildList {
             for (x in listOf(-26f, -14f, 14f, 26f)) {
-                add(WorldPropPlacement("game/models/07_STREET_LIGHTS/street-light.glb", x, 0.1f, -5.6f, 0f, 1.0f))
-                add(WorldPropPlacement("game/models/07_STREET_LIGHTS/street-light.glb", x, 0.1f, 5.6f, 180f, 1.0f, isLowDetailOptional = true))
-                add(WorldPropPlacement("game/models/07_STREET_LIGHTS/street-light.glb", x, 0.1f, -36.2f, 180f, 1.0f, isLowDetailOptional = true))
-                add(WorldPropPlacement("game/models/07_STREET_LIGHTS/street-light.glb", x, 0.1f, 36.2f, 0f, 1.0f))
+                add(WorldPropPlacement("game/models/07_STREET_LIGHTS/street-light.glb", x, 0.1f, -5.6f, 0f, 1.0f, 0.25f, 0.25f))
+                add(WorldPropPlacement("game/models/07_STREET_LIGHTS/street-light.glb", x, 0.1f, 5.6f, 180f, 1.0f, 0.25f, 0.25f, isLowDetailOptional = true))
+                add(WorldPropPlacement("game/models/07_STREET_LIGHTS/street-light.glb", x, 0.1f, -36.2f, 180f, 1.0f, 0.25f, 0.25f, isLowDetailOptional = true))
+                add(WorldPropPlacement("game/models/07_STREET_LIGHTS/street-light.glb", x, 0.1f, 36.2f, 0f, 1.0f, 0.25f, 0.25f))
             }
         }
     }
 
     val trafficLights: List<WorldPropPlacement> by lazy {
         listOf(
-            WorldPropPlacement("game/models/06_TRAFFIC_LIGHTS/traffic-light.glb", -5.8f, 0.1f, -5.8f, 45f, 1.05f),
-            WorldPropPlacement("game/models/06_TRAFFIC_LIGHTS/traffic-light.glb", 5.8f, 0.1f, 5.8f, 225f, 1.05f),
-            WorldPropPlacement("game/models/06_TRAFFIC_LIGHTS/traffic-light.glb", -5.8f, 0.1f, 36.0f, 45f, 1.05f),
-            WorldPropPlacement("game/models/06_TRAFFIC_LIGHTS/traffic-light.glb", 36.0f, 0.1f, -5.8f, 225f, 1.05f),
-            WorldPropPlacement("game/models/06_TRAFFIC_LIGHTS/traffic-light.glb", -36.0f, 0.1f, -36.0f, 45f, 1.05f),
-            WorldPropPlacement("game/models/06_TRAFFIC_LIGHTS/traffic-light.glb", 36.0f, 0.1f, 36.0f, 225f, 1.05f)
+            WorldPropPlacement("game/models/06_TRAFFIC_LIGHTS/traffic-light.glb", -5.8f, 0.1f, -5.8f, 45f, 1.05f, 0.30f, 0.30f),
+            WorldPropPlacement("game/models/06_TRAFFIC_LIGHTS/traffic-light.glb", 5.8f, 0.1f, 5.8f, 225f, 1.05f, 0.30f, 0.30f),
+            WorldPropPlacement("game/models/06_TRAFFIC_LIGHTS/traffic-light.glb", -5.8f, 0.1f, 36.0f, 45f, 1.05f, 0.30f, 0.30f),
+            WorldPropPlacement("game/models/06_TRAFFIC_LIGHTS/traffic-light.glb", 36.0f, 0.1f, -5.8f, 225f, 1.05f, 0.30f, 0.30f),
+            WorldPropPlacement("game/models/06_TRAFFIC_LIGHTS/traffic-light.glb", -36.0f, 0.1f, -36.0f, 45f, 1.05f, 0.30f, 0.30f),
+            WorldPropPlacement("game/models/06_TRAFFIC_LIGHTS/traffic-light.glb", 36.0f, 0.1f, 36.0f, 225f, 1.05f, 0.30f, 0.30f)
         )
     }
 
     // Individual roadside signs isolated from traffic-sign-set.glb along left-hand approaches & crosswalks
     val trafficSigns: List<WorldPropPlacement> by lazy {
         listOf(
-            // Yield signs on left-hand intersection approaches
-            WorldPropPlacement("game/models/14_ROAD_SIGNS/traffic-sign-set.glb", 5.6f, 0.1f, -10.5f, 180f, 1.05f, isLowDetailOptional = true, signNodePrefix = "yield", signLocalOffsetX = 2.4f),
-            WorldPropPlacement("game/models/14_ROAD_SIGNS/traffic-sign-set.glb", -5.6f, 0.1f, 10.5f, 0f, 1.05f, isLowDetailOptional = true, signNodePrefix = "yield", signLocalOffsetX = 2.4f),
-            // Crossing sign beside pedestrian sidewalk routes
-            WorldPropPlacement("game/models/14_ROAD_SIGNS/traffic-sign-set.glb", -11.5f, 0.1f, -35.8f, 270f, 1.05f, isLowDetailOptional = true, signNodePrefix = "crossing", signLocalOffsetX = 0f),
-            WorldPropPlacement("game/models/14_ROAD_SIGNS/traffic-sign-set.glb", 11.5f, 0.1f, 35.8f, 90f, 1.05f, isLowDetailOptional = true, signNodePrefix = "crossing", signLocalOffsetX = 0f),
-            // Speed 30 sign along retail strip & No Parking near Daladala bus stop
-            WorldPropPlacement("game/models/14_ROAD_SIGNS/traffic-sign-set.glb", 13.5f, 0.1f, -35.8f, 270f, 1.05f, isLowDetailOptional = true, signNodePrefix = "speed30", signLocalOffsetX = 1.2f),
-            WorldPropPlacement("game/models/14_ROAD_SIGNS/traffic-sign-set.glb", -19.5f, 0.1f, 35.8f, 90f, 1.05f, isLowDetailOptional = true, signNodePrefix = "noparking", signLocalOffsetX = -2.4f)
+            WorldPropPlacement("game/models/14_ROAD_SIGNS/traffic-sign-set.glb", 5.6f, 0.1f, -10.5f, 180f, 1.05f, 0.22f, 0.22f, isLowDetailOptional = true, signNodePrefix = "yield", signLocalOffsetX = 2.4f),
+            WorldPropPlacement("game/models/14_ROAD_SIGNS/traffic-sign-set.glb", -5.6f, 0.1f, 10.5f, 0f, 1.05f, 0.22f, 0.22f, isLowDetailOptional = true, signNodePrefix = "yield", signLocalOffsetX = 2.4f),
+            WorldPropPlacement("game/models/14_ROAD_SIGNS/traffic-sign-set.glb", -11.5f, 0.1f, -35.8f, 270f, 1.05f, 0.22f, 0.22f, isLowDetailOptional = true, signNodePrefix = "crossing", signLocalOffsetX = 0f),
+            WorldPropPlacement("game/models/14_ROAD_SIGNS/traffic-sign-set.glb", 11.5f, 0.1f, 35.8f, 90f, 1.05f, 0.22f, 0.22f, isLowDetailOptional = true, signNodePrefix = "crossing", signLocalOffsetX = 0f),
+            WorldPropPlacement("game/models/14_ROAD_SIGNS/traffic-sign-set.glb", 13.5f, 0.1f, -35.8f, 270f, 1.05f, 0.22f, 0.22f, isLowDetailOptional = true, signNodePrefix = "speed30", signLocalOffsetX = 1.2f),
+            WorldPropPlacement("game/models/14_ROAD_SIGNS/traffic-sign-set.glb", -19.5f, 0.1f, 35.8f, 90f, 1.05f, 0.22f, 0.22f, isLowDetailOptional = true, signNodePrefix = "noparking", signLocalOffsetX = -2.4f)
         )
+    }
+
+    val perimeterBarriers: List<BarrierPlacement> by lazy {
+        buildList {
+            val edge = WORLD_LIMIT + 0.55f
+            val coords = listOf(-44f, -33f, -22f, -11f, 0f, 11f, 22f, 33f, 44f)
+            for (c in coords) {
+                add(BarrierPlacement(x = c, z = -edge, yawDeg = 0f))
+                add(BarrierPlacement(x = c, z = edge, yawDeg = 0f))
+                add(BarrierPlacement(x = -edge, z = c, yawDeg = 90f))
+                add(BarrierPlacement(x = edge, z = c, yawDeg = 90f))
+            }
+        }
     }
 
     val allSolidColliders: List<WorldPropPlacement> by lazy {
         buildings + busStops + palmTrees
+    }
+
+    val solidWorldShapes: List<CollisionShape> by lazy {
+        buildList {
+            buildings.forEachIndexed { idx, p ->
+                add(
+                    ObbShape(
+                        id = "building_$idx",
+                        layer = CollisionLayer.BUILDING,
+                        centerX = p.x,
+                        centerZ = p.z,
+                        halfWidth = p.colliderHalfWidth,
+                        halfDepth = p.colliderHalfDepth,
+                        yawDeg = p.yawDeg,
+                        surfaceHardness = 1.0f
+                    )
+                )
+            }
+            busStops.forEachIndexed { idx, p ->
+                add(
+                    ObbShape(
+                        id = "bus_stop_$idx",
+                        layer = CollisionLayer.BUILDING,
+                        centerX = p.x,
+                        centerZ = p.z,
+                        halfWidth = p.colliderHalfWidth,
+                        halfDepth = p.colliderHalfDepth,
+                        yawDeg = p.yawDeg,
+                        surfaceHardness = 0.85f
+                    )
+                )
+            }
+            palmTrees.forEachIndexed { idx, p ->
+                add(
+                    CylinderShape(
+                        id = "palm_$idx",
+                        layer = CollisionLayer.ROADSIDE_POLE,
+                        centerX = p.x,
+                        centerZ = p.z,
+                        radius = 0.65f,
+                        surfaceHardness = 0.90f
+                    )
+                )
+            }
+            streetLights.forEachIndexed { idx, p ->
+                add(
+                    CylinderShape(
+                        id = "street_light_$idx",
+                        layer = CollisionLayer.ROADSIDE_POLE,
+                        centerX = p.x,
+                        centerZ = p.z,
+                        radius = 0.25f,
+                        surfaceHardness = 0.95f
+                    )
+                )
+            }
+            trafficLights.forEachIndexed { idx, p ->
+                add(
+                    CylinderShape(
+                        id = "traffic_light_$idx",
+                        layer = CollisionLayer.ROADSIDE_POLE,
+                        centerX = p.x,
+                        centerZ = p.z,
+                        radius = 0.30f,
+                        surfaceHardness = 0.95f
+                    )
+                )
+            }
+            trafficSigns.forEachIndexed { idx, p ->
+                add(
+                    CylinderShape(
+                        id = "traffic_sign_$idx",
+                        layer = CollisionLayer.ROADSIDE_POLE,
+                        centerX = p.x,
+                        centerZ = p.z,
+                        radius = 0.22f,
+                        surfaceHardness = 0.75f
+                    )
+                )
+            }
+            // Continuous perimeter jersey barriers along all 4 district edges
+            val edge = WORLD_LIMIT + 0.55f
+            add(ObbShape("barrier_north", CollisionLayer.BARRIER, 0f, -edge, WORLD_LIMIT + 1.2f, 0.55f, 0f, 1.0f))
+            add(ObbShape("barrier_south", CollisionLayer.BARRIER, 0f, edge, WORLD_LIMIT + 1.2f, 0.55f, 0f, 1.0f))
+            add(ObbShape("barrier_west", CollisionLayer.BARRIER, -edge, 0f, 0.55f, WORLD_LIMIT + 1.2f, 0f, 1.0f))
+            add(ObbShape("barrier_east", CollisionLayer.BARRIER, edge, 0f, 0.55f, WORLD_LIMIT + 1.2f, 0f, 1.0f))
+        }
+    }
+
+    val staticSpatialGrid: SpatialHashGrid by lazy {
+        SpatialHashGrid(cellSize = 12f).apply {
+            rebuild(solidWorldShapes)
+        }
     }
 
     val pedestrianRoutes: List<PedestrianRoute> = listOf(

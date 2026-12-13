@@ -81,8 +81,16 @@ class GarageShowcaseRenderer(
         host.applyQuality(quality)
     }
 
-    fun showVehicle(spec: VehicleSpec) {
-        if (currentVehicleId == spec.id && activeVehicleAsset != null) return
+    fun showVehicle(
+        spec: VehicleSpec,
+        paintColor: com.example.game.vehicle.PaintColorOption,
+        paintFinish: com.example.game.vehicle.PaintFinish
+    ) {
+        val loaded = activeVehicleAsset
+        if (currentVehicleId == spec.id && loaded != null) {
+            VehicleMaterialStyler.applyPaintAndFinish(loaded, spec, paintColor, paintFinish, 100f)
+            return
+        }
         currentVehicleId = spec.id
         onStatusChange(true, null)
 
@@ -124,6 +132,7 @@ class GarageShowcaseRenderer(
                 yawDeg = 20f,
                 scale = normScale
             )
+            VehicleMaterialStyler.applyPaintAndFinish(asset, spec, paintColor, paintFinish, 100f)
             activeVehicleAsset = asset
             onStatusChange(false, null)
         }

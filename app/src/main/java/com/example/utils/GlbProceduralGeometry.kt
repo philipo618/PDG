@@ -254,6 +254,137 @@ object GlbProceduralGeometry {
         )
     }
 
+    fun buildLampPodGlb(
+        halfW: Float = 0.13f,
+        halfH: Float = 0.06f,
+        halfD: Float = 0.05f,
+        r: Float = 1.0f,
+        g: Float = 0.96f,
+        b: Float = 0.85f,
+        emissiveScale: Float = 1.6f
+    ): ByteBuffer {
+        val positions = floatArrayOf(
+            -halfW, -halfH, halfD, halfW, -halfH, halfD, halfW, halfH, halfD, -halfW, halfH, halfD,
+            halfW, -halfH, -halfD, -halfW, -halfH, -halfD, -halfW, halfH, -halfD, halfW, halfH, -halfD,
+            -halfW, halfH, halfD, halfW, halfH, halfD, halfW, halfH, -halfD, -halfW, halfH, -halfD,
+            -halfW, -halfH, -halfD, halfW, -halfH, -halfD, halfW, -halfH, halfD, -halfW, -halfH, halfD,
+            halfW, -halfH, halfD, halfW, -halfH, -halfD, halfW, halfH, -halfD, halfW, halfH, halfD,
+            -halfW, -halfH, -halfD, -halfW, -halfH, halfD, -halfW, halfH, halfD, -halfW, halfH, -halfD
+        )
+        val normals = floatArrayOf(
+            0f, 0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f,
+            0f, 0f, -1f, 0f, 0f, -1f, 0f, 0f, -1f, 0f, 0f, -1f,
+            0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f, 0f,
+            0f, -1f, 0f, 0f, -1f, 0f, 0f, -1f, 0f, 0f, -1f, 0f,
+            1f, 0f, 0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f, 0f, 0f,
+            -1f, 0f, 0f, -1f, 0f, 0f, -1f, 0f, 0f, -1f, 0f, 0f
+        )
+        val indices = shortArrayOf(
+            0, 1, 2, 0, 2, 3,
+            4, 5, 6, 4, 6, 7,
+            8, 9, 10, 8, 10, 11,
+            12, 13, 14, 12, 14, 15,
+            16, 17, 18, 16, 18, 19,
+            20, 21, 22, 20, 22, 23
+        )
+        return packGlb(
+            positions = positions,
+            normals = normals,
+            indices = indices,
+            minBound = floatArrayOf(-halfW, -halfH, -halfD),
+            maxBound = floatArrayOf(halfW, halfH, halfD),
+            baseColor = floatArrayOf(r, g, b, 1.0f),
+            emissiveColor = floatArrayOf(r * emissiveScale, g * emissiveScale, b * emissiveScale),
+            alphaBlend = false,
+            metallic = 0.05f,
+            roughness = 0.22f
+        )
+    }
+
+    fun buildConcreteBarrierGlb(
+        halfW: Float = 5.2f,
+        halfH: Float = 0.52f,
+        halfD: Float = 0.36f
+    ): ByteBuffer {
+        val positions = floatArrayOf(
+            -halfW, 0f, halfD, halfW, 0f, halfD, halfW * 0.96f, halfH * 2f, halfD * 0.58f, -halfW * 0.96f, halfH * 2f, halfD * 0.58f,
+            halfW, 0f, -halfD, -halfW, 0f, -halfD, -halfW * 0.96f, halfH * 2f, -halfD * 0.58f, halfW * 0.96f, halfH * 2f, -halfD * 0.58f,
+            -halfW * 0.96f, halfH * 2f, halfD * 0.58f, halfW * 0.96f, halfH * 2f, halfD * 0.58f, halfW * 0.96f, halfH * 2f, -halfD * 0.58f, -halfW * 0.96f, halfH * 2f, -halfD * 0.58f,
+            halfW, 0f, halfD, halfW, 0f, -halfD, halfW * 0.96f, halfH * 2f, -halfD * 0.58f, halfW * 0.96f, halfH * 2f, halfD * 0.58f,
+            -halfW, 0f, -halfD, -halfW, 0f, halfD, -halfW * 0.96f, halfH * 2f, halfD * 0.58f, -halfW * 0.96f, halfH * 2f, -halfD * 0.58f
+        )
+        val normals = floatArrayOf(
+            0f, 0.2f, 0.98f, 0f, 0.2f, 0.98f, 0f, 0.2f, 0.98f, 0f, 0.2f, 0.98f,
+            0f, 0.2f, -0.98f, 0f, 0.2f, -0.98f, 0f, 0.2f, -0.98f, 0f, 0.2f, -0.98f,
+            0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f, 0f,
+            1f, 0f, 0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f, 0f, 0f,
+            -1f, 0f, 0f, -1f, 0f, 0f, -1f, 0f, 0f, -1f, 0f, 0f
+        )
+        val indices = shortArrayOf(
+            0, 1, 2, 0, 2, 3,
+            4, 5, 6, 4, 6, 7,
+            8, 9, 10, 8, 10, 11,
+            12, 13, 14, 12, 14, 15,
+            16, 17, 18, 16, 18, 19
+        )
+        return packGlb(
+            positions = positions,
+            normals = normals,
+            indices = indices,
+            minBound = floatArrayOf(-halfW, 0f, -halfD),
+            maxBound = floatArrayOf(halfW, halfH * 2f, halfD),
+            baseColor = floatArrayOf(0.58f, 0.60f, 0.62f, 1.0f),
+            emissiveColor = floatArrayOf(0.06f, 0.05f, 0.02f),
+            alphaBlend = false,
+            metallic = 0.02f,
+            roughness = 0.92f
+        )
+    }
+
+    fun buildSkidQuadGlb(
+        halfW: Float = 0.16f,
+        halfD: Float = 0.42f
+    ): ByteBuffer {
+        val positions = floatArrayOf(
+            -halfW, 0.018f, -halfD,
+            halfW, 0.018f, -halfD,
+            halfW, 0.018f, halfD,
+            -halfW, 0.018f, halfD
+        )
+        val normals = floatArrayOf(
+            0f, 1f, 0f,
+            0f, 1f, 0f,
+            0f, 1f, 0f,
+            0f, 1f, 0f
+        )
+        val indices = shortArrayOf(0, 2, 1, 0, 3, 2)
+        return packGlb(
+            positions = positions,
+            normals = normals,
+            indices = indices,
+            minBound = floatArrayOf(-halfW, 0.018f, -halfD),
+            maxBound = floatArrayOf(halfW, 0.018f, halfD),
+            baseColor = floatArrayOf(0.06f, 0.06f, 0.07f, 0.56f),
+            emissiveColor = floatArrayOf(0f, 0f, 0f),
+            alphaBlend = true,
+            metallic = 0.0f,
+            roughness = 0.96f
+        )
+    }
+
+    fun buildSmokePuffGlb(
+        radius: Float = 0.34f
+    ): ByteBuffer = buildBeaconCylinderGlb(
+        radius = radius,
+        height = radius * 1.1f,
+        r = 0.72f,
+        g = 0.73f,
+        b = 0.75f,
+        a = 0.32f,
+        sides = 10,
+        includeTopCap = true
+    )
+
     private fun packGlb(
         positions: FloatArray,
         normals: FloatArray,

@@ -10,6 +10,8 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "career_profile")
@@ -29,7 +31,9 @@ data class VehicleUnlockEntity(
     val engineLevel: Int = 1,
     val nitroLevel: Int = 1,
     val handlingLevel: Int = 1,
-    val brakingLevel: Int = 1
+    val brakingLevel: Int = 1,
+    val paintColorId: String = "",
+    val paintFinishId: String = "GLOSS"
 )
 
 @Entity(tableName = "mission_records")
@@ -73,13 +77,24 @@ interface PdgDao {
 
 @Database(
     entities = [CareerProfileEntity::class, VehicleUnlockEntity::class, MissionRecordEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class PdgDatabase : RoomDatabase() {
     abstract fun pdgDao(): PdgDao
 
     companion object {
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE vehicle_unlocks ADD COLUMN paintColorId TEXT NOT NULL DEFAULT ''"
+                )
+                db.execSQL(
+                    "ALTER TABLE vehicle_unlocks ADD COLUMN paintFinishId TEXT NOT NULL DEFAULT 'GLOSS'"
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: PdgDatabase? = null
 
@@ -90,7 +105,7 @@ abstract class PdgDatabase : RoomDatabase() {
                     PdgDatabase::class.java,
                     "pdg_career.db"
                 )
-                    .fallbackToDestructiveMigration(dropAllTables = true)
+                    .addMigrations(MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }

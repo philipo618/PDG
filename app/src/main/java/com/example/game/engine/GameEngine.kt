@@ -6,6 +6,7 @@ import android.view.SurfaceView
 import com.example.data.local.CameraViewMode
 import com.example.data.local.GameSettings
 import com.example.data.local.VehicleUnlockEntity
+import com.example.data.local.WeatherMode
 import com.example.game.audio.PdgAudioEngine
 import com.example.game.camera.CameraController
 import com.example.game.controls.InputController
@@ -22,6 +23,7 @@ import com.example.game.rendering.GlbAssetLoader
 import com.example.game.scene.SceneGraphManager
 import com.example.game.vehicle.VehicleCatalog
 import com.example.game.vehicle.VehicleController
+import com.example.game.vehicle.VehicleCustomizationCatalog
 import com.example.game.vehicle.VehicleSpec
 import com.example.game.world.TrafficAndPedestrianSim
 import com.example.game.world.TrafficSignalPhase
@@ -59,12 +61,13 @@ data class DrivingHudTelemetry(
     val trafficBlips: List<MinimapBlip> = emptyList(),
     val pedestrianFallbackActive: Boolean = false,
     val activeVehicleName: String = VehicleCatalog.APEX_GT_R8.name,
-    val activeStreetName: String = "Samora Avenue • Dar es Salaam"
+    val activeStreetName: String = "Samora Avenue • Dar es Salaam",
+    val weatherMode: WeatherMode = WeatherMode.CLEAR
 )
 
 /**
  * Core GameEngine coordinator integrating Google Filament 3D rendering, instanced Tanzanian urban world,
- * arcade vehicle physics, mission checkpoints, AI traffic, tilt/touch input, and procedural audio.
+ * fixed-timestep vehicle physics & collision solver, weather, dynamic lighting, AI traffic, and procedural audio.
  */
 class GameEngine(
     context: Context,
@@ -95,7 +98,8 @@ class GameEngine(
     private val _telemetry = MutableStateFlow(
         DrivingHudTelemetry(
             activeVehicleName = activeVehicleSpec.name,
-            missionProgress = missionManager.state
+            missionProgress = missionManager.state,
+            weatherMode = initialSettings.weatherMode
         )
     )
     val telemetry: StateFlow<DrivingHudTelemetry> = _telemetry.asStateFlow()
@@ -127,6 +131,7 @@ class GameEngine(
 
     init {
         host.applyQuality(initialSettings.graphicsQuality)
+        host.applyWeather(initialSettings.weatherMode)
         audioEngine.applyVolumeSettings(
             enabled = initialSettings.soundEnabled,
             engineVol = initialSettings.engineVolume,
@@ -140,10 +145,10 @@ class GameEngine(
                 playerSpec = activeVehicleSpec,
                 trafficAgents = trafficSim.trafficAgents,
                 pedestrians = trafficSim.pedestrianAgents,
-                onPlayerLoaded = { asset, wheels, roofSign ->
+                onPlayerLoaded = { asset, wheels, roofSign, lamps ->
                     vehicleController.bindAsset(host.engine, asset)
-                    vehicleController.bindProceduralAttachments(wheels, roofSign)
-                    vehicleController.syncVisuals(host.engine, sceneGraph, asset)
+                    vehicleController.bindProceduralAttachments(wheels, roofSign, lamps)
+                    vehicleController.syncVisuals(host.engine, sceneGraph, asset, 0.016f)
                 }
             )
             worldLoaded = true
@@ -158,17 +163,27 @@ class GameEngine(
     ) {
         activeVehicleSpec = vehicle
         outcomeReported = false
+        val paintColor = VehicleCustomizationCatalog.colorById(
+            upgrades?.paintColorId?.takeIf { it.isNotBlank() } ?: vehicle.defaultPaintColorId
+        )
+        val paintFinish = VehicleCustomizationCatalog.finishById(
+            upgrades?.paintFinishId?.takeIf { it.isNotBlank() } ?: vehicle.defaultPaintFinishId
+        )
+        vehicleController.updateSpec(vehicle)
+        vehicleController.setAppearance(paintColor, paintFinish)
+
         physics.reset(
             spec = vehicle,
             upgradeEntity = upgrades,
             spawnX = mission.spawnX,
             spawnZ = mission.spawnZ,
-            yawDeg = mission.spawnYawDeg
+            yawDeg = mission.spawnYawDeg,
+            weatherMode = settings.weatherMode
         )
-        vehicleController.updateSpec(vehicle)
         worldScene.playerAsset?.let { asset ->
             vehicleController.bindAsset(host.engine, asset)
         }
+        worldScene.tireEffectsPool.resetVisuals()
         missionManager.startMission(mission)
         trafficSim.reset(includeRivalRacers = mission.hasRivals)
         cameraController.reset()
@@ -177,8 +192,13 @@ class GameEngine(
     }
 
     fun updateSettings(newSettings: GameSettings) {
+        val weatherChanged = newSettings.weatherMode != settings.weatherMode
         settings = newSettings
         host.applyQuality(newSettings.graphicsQuality)
+        if (weatherChanged) {
+            host.applyWeather(newSettings.weatherMode)
+            physics.setWeather(newSettings.weatherMode)
+        }
         audioEngine.applyVolumeSettings(
             enabled = newSettings.soundEnabled,
             engineVol = newSettings.engineVolume,
@@ -191,6 +211,7 @@ class GameEngine(
         } else {
             tiltSensor.stop()
         }
+        publishTelemetry()
     }
 
     fun cycleCameraMode(): CameraViewMode {
@@ -198,6 +219,21 @@ class GameEngine(
         val next = modes[(modes.indexOf(settings.cameraMode) + 1) % modes.size]
         settings = settings.copy(cameraMode = next)
         return next
+    }
+
+    fun toggleHeadlights() {
+        physics.toggleHeadlights()
+        publishTelemetry()
+    }
+
+    fun toggleLeftIndicator() {
+        physics.toggleLeftSignal()
+        publishTelemetry()
+    }
+
+    fun toggleRightIndicator() {
+        physics.toggleRightSignal()
+        publishTelemetry()
     }
 
     fun recoverStuckCar() {
@@ -267,7 +303,9 @@ class GameEngine(
                 dtRaw = dt,
                 input = effectiveInput,
                 steeringSensitivity = settings.steeringSensitivity,
-                trafficColliders = trafficSim.colliders()
+                trafficColliders = trafficSim.colliders(),
+                pedestrianCapsules = trafficSim.pedestrianCapsules(),
+                weatherMode = settings.weatherMode
             )
 
             val st = physics.state
@@ -317,15 +355,18 @@ class GameEngine(
 
             beaconSpinDeg = (beaconSpinDeg + 55f * dt) % 360f
             worldScene.playerAsset?.let { pAsset ->
-                vehicleController.syncVisuals(host.engine, sceneGraph, pAsset)
+                vehicleController.syncVisuals(host.engine, sceneGraph, pAsset, dt)
             }
             worldScene.updateDynamicActors(
+                dt = dt,
                 mission = missionManager.state.mission,
                 checkpointIndex = missionManager.state.checkpointIndex,
                 beaconSpinDeg = beaconSpinDeg,
                 trafficAgents = trafficSim.trafficAgents,
                 pedestrians = trafficSim.pedestrianAgents,
-                playerState = st
+                playerState = st,
+                playerSpec = activeVehicleSpec,
+                signalPhase = trafficSim.signalPhase
             )
             val targetFov = cameraController.updateFollowCamera(
                 camera = host.camera,
@@ -372,7 +413,8 @@ class GameEngine(
             },
             pedestrianFallbackActive = worldScene.pedestrianFallbackTriggered,
             activeVehicleName = activeVehicleSpec.name,
-            activeStreetName = street
+            activeStreetName = street,
+            weatherMode = settings.weatherMode
         )
     }
 
