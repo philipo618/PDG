@@ -23,4 +23,13 @@
 
 ## 6. Local-Only Persistence & Landscape Orientation
 - Uses **Room** + **DataStore Preferences** exclusively for local career progress and user settings (zero cloud/Firebase/multiplayer backend in Phase 1).
-- Driving sandbox routes prepare for **landscape** gameplay ergonomics (`SCREEN_ORIENTATION_SENSOR_LANDSCAPE` toggleable on driving entry) while keeping the Foundation Hub and Asset Inspector responsive in both portrait and landscape.
+- Enforces `SCREEN_ORIENTATION_SENSOR_LANDSCAPE` in `AndroidManifest.xml` for full driving and menu UX ergonomics.
+
+## 7. Pre-Debug Stabilization Fixes (Backlog Resolution Without Mutating Original `.glb`s)
+- **Non-Destructive Wheel Spin & Daladala Signage (`GlbProceduralGeometry`, `WheelPoseCalculator`, `VehicleController`):** Because `angkot-minivan.glb` and `black-suv.glb` are single-mesh binaries, original `.glb` files were preserved byte-for-byte while `WheelPoseCalculator` anchors 4 procedural spinning/steerable metallic spoke wheel caps to measured axle coordinates and attaches a **Daladala** cyan-and-gold roof route board on `angkot-minivan.glb` vans.
+- **Individual Roadside Signs (`CityWorldLayout`, `DrivingWorldScene`):** Instead of rendering all 5 signs from `traffic-sign-set.glb` as one wide billboard cluster, each instanced sign isolates its target node (`yield`, `crossing`, `speed30`, `noparking`) by scaling sibling nodes to zero and centering the selected sign face via `TransformManager`.
+- **Left-Hand Traffic Synchronization:** Corrected `CityWorldLayout.leftHandInnerLoop` and `MissionCatalog` spawn headings against Filament right-handed coordinates (`+X = left` when heading `+Z`, `+Z = left` when heading `-X`).
+- **Stationary On-Foot Exit & Entry (`ArcadeVehiclePhysics`, `DrivingHudOverlay`):** Implemented stationary (`< 5 km/h`) vehicle exit/entry (`casual-man.glb` with `Idle`/`Walk`/`Run` animations) and 4.8m re-entry radius gating.
+- **Runtime & Concurrency Hardening:** Cached permanent `.glb` decode failures in `DrivingWorldScene`, destroyed partially allocated `FilamentAsset` instances on resource-load errors in `GlbAssetLoader`, guarded `Choreographer` resume loops against duplicate callbacks, synchronized `PdgAudioEngine` `AudioTrack` lifecycle under a lock, serialized `CareerRepository` Room transactions with `Mutex`, and added `DisposableEffect` touch resets in `DrivingHudOverlay`.
+- **Debug CI Keystore Compatibility (`.github/workflows/android-debug.yml`):** Preserved `app/build.gradle.kts` `debugConfig` signing configuration and added self-healing `debug.keystore.base64` decode / `keytool` fallback in CI.
+

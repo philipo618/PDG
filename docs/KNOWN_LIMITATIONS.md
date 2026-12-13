@@ -1,26 +1,26 @@
 # PDG Racing — Known Limitations & Pre-Release Backlog
 
-This document tracks every technical limitation, asset constraint, and unverified area in the current build.
+This document tracks remaining technical limitations, unverified hardware areas, and out-of-scope features following the Pre-Debug APK stabilization pass.
 
 ---
 
 ## 1. Container Verification Boundary (No Physical Device / Emulator)
 - **Limitation:** The cloud build environment has no Android Emulator, GPU display, or ADB bridge.
-- **Impact:** All Kotlin code, Jetpack Compose UI, Room database schemas, DataStore preferences, and Filament `1.68.4` bindings compile cleanly (Debug + Release + LintVital + 9 JVM unit tests), but visual 3D alignment, touch responsiveness, accelerometer tilt calibration, audio output quality, and real-device frame rates have NOT been visually inspected on hardware yet.
+- **Impact:** All Kotlin code, Jetpack Compose UI, Room database schemas, DataStore preferences, unit tests (`14/14` pass), Android Lint (`0` errors), and Debug APK packaging/signing (`app/build/outputs/apk/debug/app-debug.apk`) succeeded, **but** live Filament 3D rendering, touchscreen driving feel, accelerometer tilt calibration, and `AudioTrack` speaker output have NOT yet been executed on a real Android device.
 
-## 2. 3D Asset Structural Constraints (Preserved Originals)
-- **Single-Mesh Vehicles (`angkot-minivan.glb` & `black-suv.glb`):** Neither model contains separate wheel or steering-wheel child nodes (`Mesh` only). `VehicleController` documents this and animates chassis pitch/roll suspension instead of spinning wheels.
-- **Compressed Pedestrian (`casual-walker.glb`):** Declares required glTF extensions `EXT_meshopt_compression`, `KHR_mesh_quantization`, and `KHR_texture_basisu` (`image/ktx2`). `DrivingWorldScene` wraps decoding safely and automatically falls back to `casual-man.glb` if Filament's runtime gltfio loader rejects the extensions on a device.
-- **High-Poly Supercar (`mid-engine-supercar.glb`):** Contains `108,814` triangles. `LOW` quality preset reduces scene load via dynamic resolution and prop culling, but generating an explicit LOD1 supercar variant would further improve low-end GPU performance.
+## 2. 3D Asset Structural Constraints (Original `.glb` Files Preserved)
+- **Single-Mesh Vehicles (`angkot-minivan.glb` & `black-suv.glb`):** Neither `.glb` binary contains separate rigged wheel bones. `VehicleController` and `WheelPoseCalculator` mitigate this non-destructively by animating procedural spinning/steering metallic wheel caps at measured axle positions alongside chassis pitch/roll suspension, while keeping the original `.glb` binaries byte-identical.
+- **Compressed Pedestrian (`casual-walker.glb`):** Declares `EXT_meshopt_compression`, `KHR_mesh_quantization`, and `KHR_texture_basisu` (`image/ktx2`). `DrivingWorldScene` caches permanently failed decoder paths on first failure and falls back to `casual-man.glb` cleanly without per-frame retries.
+- **High-Poly Supercar (`mid-engine-supercar.glb`):** Contains `108,814` triangles (`LOW` tier applies dynamic resolution + prop culling, though no offline LOD1 mesh is bundled yet).
 
 ## 3. Audio & Music Limitations
-- **Procedural PCM Audio (`PdgAudioEngine`):** Engine idle/acceleration/deceleration RPM harmonics, drift tire scrub, nitro whoosh, collision impacts, and checkpoint chimes are synthesized in real time via Android `AudioTrack` (`22,050 Hz` mono). While responsive and asset-free, procedural synthesis sounds less rich than sampled multi-loop automotive `.wav`/`.ogg` recordings.
-- **Background Music:** No `.ogg` music files are bundled in `res/raw/` or `assets/`; the Music Volume slider in Settings displays an explicit notice that music tracks await licensed `.ogg` assets.
+- **Procedural PCM Audio (`PdgAudioEngine`):** Engine RPM harmonics, drift tire scrub, nitro whoosh, collision bursts, and checkpoint chimes are synthesized in real time via `AudioTrack` (`22,050 Hz` mono). `PdgAudioEngine` is thread-synchronized and releases dead tracks on error, though automotive realism relies on synthesis rather than recorded engine samples.
+- **Background Music:** No `.ogg` music files are bundled in `res/raw/` or `assets/`; the Music Volume setting displays an explicit notice that music tracks await licensed `.ogg` audio files.
 
-## 4. Gameplay & Scope Boundaries
-- **Offline Single-Player Only:** No online multiplayer, cloud leaderboard, or Google Play Games Services integration is implemented.
-- **Static Modular District:** The world is a compact 3x3 Tanzanian-inspired urban district (`41.8m` modular grid spacing) designed for mobile memory budgets rather than an unrestricted open-world city.
-- **Robolectric Compose UI Tests:** Robolectric's runtime Maven Central download of `android-all-instrumented-16-robolectric-13921718-i7.jar` hit `HTTP 429` in the build container, so Compose UI screen interaction tests should be run on an Android Studio host or connected device.
+## 4. Gameplay, CI & Environment Boundaries
+- **GitHub Actions Runner Execution:** `.github/workflows/android-debug.yml` is authored and matches verified local SDK/Gradle commands, but has not yet executed on a live remote GitHub Actions runner (`ubuntu-latest`) inside this offline build container.
+- **Offline Single-Player Only:** No online multiplayer, cloud leaderboard sync, Play Store release signing, or AAB packaging is implemented in this Debug APK stage.
+- **Robolectric Offline Cache:** `RobolectricTestRunner` UI harness tests hit `HTTP 429` fetching `android-all-instrumented` in this container and should be run in Android Studio or on device.
 
 ## 5. Pre-Distribution Asset Licensing Check
-- Before publishing a signed AAB/APK to Google Play, verify commercial licensing and attribution records in `docs/ASSET_LICENSES.md` for all 14 third-party `.glb` models imported into the original repository.
+- Before distributing a release APK/AAB publicly, verify commercial licensing and attribution records in `docs/ASSET_LICENSES.md` for all 14 third-party `.glb` models currently marked `Needs verification`.

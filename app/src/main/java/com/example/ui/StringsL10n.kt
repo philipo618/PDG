@@ -52,7 +52,9 @@ data class PdgUiStrings(
     val resetCar: String,
     val cameraLabel: String,
     val refueling: String,
-    val drifting: String
+    val drifting: String,
+    val exitCar: String,
+    val enterCar: String
 )
 
 object StringsL10n {
@@ -104,7 +106,9 @@ object StringsL10n {
         resetCar = "Reset Car",
         cameraLabel = "Camera",
         refueling = "REFUELING AT PETROL BAY",
-        drifting = "DRIFT"
+        drifting = "DRIFT",
+        exitCar = "EXIT",
+        enterCar = "ENTER"
     )
 
     private val sw = PdgUiStrings(
@@ -155,7 +159,9 @@ object StringsL10n {
         resetCar = "Rudisha Gari",
         cameraLabel = "Kamera",
         refueling = "INAJAZA MAFUTA",
-        drifting = "DRIFT"
+        drifting = "DRIFT",
+        exitCar = "TOKA",
+        enterCar = "INGIA"
     )
 
     fun forLang(lang: AppLanguage): PdgUiStrings = when (lang) {

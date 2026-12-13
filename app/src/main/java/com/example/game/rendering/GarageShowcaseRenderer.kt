@@ -135,6 +135,9 @@ class GarageShowcaseRenderer(
     }
 
     fun onResume() {
+        if (isDestroyed) return
+        lastNanos = 0L
+        choreographer.removeFrameCallback(frameCallback)
         choreographer.postFrameCallback(frameCallback)
     }
 

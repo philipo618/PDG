@@ -25,6 +25,25 @@ class CameraController {
         mode: CameraViewMode,
         dt: Float
     ): Double {
+        if (target.isOnFoot) {
+            val yawRad = Math.toRadians(target.charYawDeg.toDouble()).toFloat()
+            val fwdX = sin(yawRad)
+            val fwdZ = cos(yawRad)
+            val limit = CityWorldLayout.WORLD_LIMIT + 8f
+            val desiredX = (target.charX - fwdX * 4.2f).coerceIn(-limit, limit)
+            val desiredZ = (target.charZ - fwdZ * 4.2f).coerceIn(-limit, limit)
+            val alpha = min(1f, 8.8f * dt)
+            camX += (desiredX - camX) * alpha
+            camY += (2.15f - camY) * alpha
+            camZ += (desiredZ - camZ) * alpha
+            camera.lookAt(
+                camX.toDouble(), camY.toDouble(), camZ.toDouble(),
+                (target.charX + fwdX * 2.0f).toDouble(), 1.15, (target.charZ + fwdZ * 2.0f).toDouble(),
+                0.0, 1.0, 0.0
+            )
+            return 46.0
+        }
+
         val yawRad = Math.toRadians(target.yawDeg.toDouble()).toFloat()
         val fwdX = sin(yawRad)
         val fwdZ = cos(yawRad)

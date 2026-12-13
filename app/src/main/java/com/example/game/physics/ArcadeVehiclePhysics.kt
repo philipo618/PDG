@@ -33,7 +33,14 @@ data class VehiclePhysicsState(
     val isRefueling: Boolean = false,
     val totalDistanceMeters: Float = 0f,
     val driftScore: Int = 0,
-    val lastImpactIntensity: Float = 0f
+    val lastImpactIntensity: Float = 0f,
+    val isOnFoot: Boolean = false,
+    val charX: Float = 0f,
+    val charZ: Float = 0f,
+    val charYawDeg: Float = 0f,
+    val charSpeedMs: Float = 0f,
+    val charAnimTimeSec: Float = 0f,
+    val isNearParkedVehicle: Boolean = true
 )
 
 data class TrafficCollider(
@@ -43,8 +50,8 @@ data class TrafficCollider(
 )
 
 /**
- * Pure Kotlin arcade vehicle physics model with upgrades, handbrake drift,
- * nitro boost, fuel consumption/refuel, suspension pitch/roll, and collisions.
+ * Pure Kotlin arcade vehicle & character exit/entry physics model.
+ * Strictly separated from Google Filament rendering; outputs spatial pose for SceneGraphManager.
  */
 class ArcadeVehiclePhysics(
     private var vehicleSpec: VehicleSpec,
@@ -61,7 +68,7 @@ class ArcadeVehiclePhysics(
     fun reset(
         spec: VehicleSpec = vehicleSpec,
         upgradeEntity: VehicleUnlockEntity? = upgrades,
-        spawnX: Float = -2.2f,
+        spawnX: Float = 2.2f,
         spawnZ: Float = -18f,
         yawDeg: Float = 0f
     ) {
@@ -72,12 +79,57 @@ class ArcadeVehiclePhysics(
             z = spawnZ,
             yawDeg = yawDeg,
             nitroPercent = 100f,
-            fuelPercent = 100f
+            fuelPercent = 100f,
+            isOnFoot = false,
+            charX = spawnX,
+            charZ = spawnZ,
+            charYawDeg = yawDeg
         )
     }
 
     fun addNitro(amount: Float) {
         state = state.copy(nitroPercent = (state.nitroPercent + amount).coerceIn(0f, 100f))
+    }
+
+    fun canExitVehicle(): Boolean = !state.isOnFoot && state.speedKmh < 5.0f
+
+    fun exitVehicle(): Boolean {
+        if (!canExitVehicle()) return false
+        val yawRad = Math.toRadians(state.yawDeg.toDouble()).toFloat()
+        // Left driver door offset (+X in local frame when facing +Z)
+        val leftX = cos(yawRad)
+        val leftZ = -sin(yawRad)
+        val spawnX = (state.x + leftX * 1.95f).coerceIn(-CityWorldLayout.WORLD_LIMIT, CityWorldLayout.WORLD_LIMIT)
+        val spawnZ = (state.z + leftZ * 1.95f).coerceIn(-CityWorldLayout.WORLD_LIMIT, CityWorldLayout.WORLD_LIMIT)
+        state = state.copy(
+            vx = 0f,
+            vz = 0f,
+            speedMs = 0f,
+            speedKmh = 0f,
+            gearLabel = "P",
+            isDrifting = false,
+            isNitroActive = false,
+            isOnFoot = true,
+            charX = spawnX,
+            charZ = spawnZ,
+            charYawDeg = state.yawDeg,
+            charSpeedMs = 0f,
+            isNearParkedVehicle = true
+        )
+        return true
+    }
+
+    fun enterVehicle(): Boolean {
+        if (!state.isOnFoot) return false
+        val dist = hypot(state.charX - state.x, state.charZ - state.z)
+        if (dist > 4.8f) return false
+        state = state.copy(
+            isOnFoot = false,
+            charSpeedMs = 0f,
+            gearLabel = "N",
+            isNearParkedVehicle = true
+        )
+        return true
     }
 
     fun resetToNearestRoad() {
@@ -92,12 +144,12 @@ class ArcadeVehiclePhysics(
         val snapZ: Float
         val snapYaw: Float
         if (dx <= dz) {
-            snapX = nearestX - CityWorldLayout.LEFT_LANE_OFFSET
+            snapX = nearestX + CityWorldLayout.LEFT_LANE_OFFSET
             snapZ = state.z.coerceIn(-grid, grid)
             snapYaw = 0f
         } else {
             snapX = state.x.coerceIn(-grid, grid)
-            snapZ = nearestZ + CityWorldLayout.LEFT_LANE_OFFSET
+            snapZ = nearestZ - CityWorldLayout.LEFT_LANE_OFFSET
             snapYaw = 90f
         }
         state = state.copy(
@@ -114,7 +166,13 @@ class ArcadeVehiclePhysics(
             bodyRollDeg = 0f,
             isDrifting = false,
             isNitroActive = false,
-            lastImpactIntensity = 0f
+            lastImpactIntensity = 0f,
+            isOnFoot = false,
+            charX = snapX,
+            charZ = snapZ,
+            charYawDeg = snapYaw,
+            charSpeedMs = 0f,
+            isNearParkedVehicle = true
         )
     }
 
@@ -125,6 +183,11 @@ class ArcadeVehiclePhysics(
         trafficColliders: List<TrafficCollider> = emptyList()
     ) {
         val dt = dtRaw.coerceIn(0.001f, 0.05f)
+        if (state.isOnFoot) {
+            stepCharacterOnFoot(dt, input, steeringSensitivity)
+            return
+        }
+
         val engineMult = 1f + (upgrades.engineLevel - 1) * 0.065f
         val accelMult = 1f + (upgrades.engineLevel - 1) * 0.09f
         val handlingMult = 1f + (upgrades.handlingLevel - 1) * 0.07f
@@ -165,9 +228,8 @@ class ArcadeVehiclePhysics(
         forwardSpeed *= max(0f, 1f - (rollingDrag + aeroDrag) * dt)
         forwardSpeed = forwardSpeed.coerceIn(-14f, maxSpeedMs)
 
-        // Speed-dependent steering response
         val lowSpeedAuthority = (abs(forwardSpeed) / 6.5f).coerceIn(0f, 1f)
-        val highSpeedStabilizer = (1.0f - (abs(forwardSpeed) / 72f) * 0.30f).coerceIn(0.65f, 1.0f)
+        val highSpeedStabilizer = (1.0f - (abs(forwardSpeed) / 72f) * 0.30f).coerceIn(0.65f, 1f)
         val reverseFlip = if (forwardSpeed < -0.5f) -1f else 1f
         val driftTurnBoost = if (input.handbrake) 1.32f else 1.0f
         val yawDelta = input.steer * steeringSensitivity.coerceIn(0.5f, 1.6f) *
@@ -189,7 +251,6 @@ class ArcadeVehiclePhysics(
         var nextX = (state.x + vx * dt).coerceIn(-CityWorldLayout.WORLD_LIMIT, CityWorldLayout.WORLD_LIMIT)
         var nextZ = (state.z + vz * dt).coerceIn(-CityWorldLayout.WORLD_LIMIT, CityWorldLayout.WORLD_LIMIT)
 
-        // Resolve solid world building/prop collisions & boundary walls
         var maxImpact = 0f
         if (abs(state.x + vx * dt) > CityWorldLayout.WORLD_LIMIT) {
             maxImpact = max(maxImpact, (abs(vx) / 30f).coerceIn(0f, 1f))
@@ -330,6 +391,64 @@ class ArcadeVehiclePhysics(
             totalDistanceMeters = state.totalDistanceMeters + stepDist,
             driftScore = state.driftScore + driftIncrement,
             lastImpactIntensity = maxImpact
+        )
+    }
+
+    private fun stepCharacterOnFoot(
+        dt: Float,
+        input: DrivingInputState,
+        steeringSensitivity: Float
+    ) {
+        val turnRate = 135f * steeringSensitivity.coerceIn(0.5f, 1.6f)
+        val newYaw = ((state.charYawDeg - input.steer * turnRate * dt) % 360f + 360f) % 360f
+        val yawRad = Math.toRadians(newYaw.toDouble()).toFloat()
+        val fwdX = sin(yawRad)
+        val fwdZ = cos(yawRad)
+
+        val moveDir = when {
+            input.throttle > 0.1f -> if (input.nitro) 4.4f else 2.2f
+            input.brake > 0.1f -> -1.5f
+            else -> 0f
+        }
+        var nextX = (state.charX + fwdX * moveDir * dt).coerceIn(-CityWorldLayout.WORLD_LIMIT, CityWorldLayout.WORLD_LIMIT)
+        var nextZ = (state.charZ + fwdZ * moveDir * dt).coerceIn(-CityWorldLayout.WORLD_LIMIT, CityWorldLayout.WORLD_LIMIT)
+
+        // Simple solid prop push-out
+        val charRadius = 0.45f
+        for (prop in CityWorldLayout.allSolidColliders) {
+            if (prop.colliderHalfWidth <= 0f || prop.colliderHalfDepth <= 0f) continue
+            val minX = prop.x - prop.colliderHalfWidth - charRadius
+            val maxX = prop.x + prop.colliderHalfWidth + charRadius
+            val minZ = prop.z - prop.colliderHalfDepth - charRadius
+            val maxZ = prop.z + prop.colliderHalfDepth + charRadius
+            if (nextX in minX..maxX && nextZ in minZ..maxZ) {
+                val pL = nextX - minX
+                val pR = maxX - nextX
+                val pT = nextZ - minZ
+                val pB = maxZ - nextZ
+                when (minOf(pL, pR, pT, pB)) {
+                    pL -> nextX = minX
+                    pR -> nextX = maxX
+                    pT -> nextZ = minZ
+                    else -> nextZ = maxZ
+                }
+            }
+        }
+
+        val stepDist = hypot(nextX - state.charX, nextZ - state.charZ)
+        val speed = abs(moveDir)
+        val distToCar = hypot(nextX - state.x, nextZ - state.z)
+
+        state = state.copy(
+            charX = nextX,
+            charZ = nextZ,
+            charYawDeg = newYaw,
+            charSpeedMs = speed,
+            charAnimTimeSec = state.charAnimTimeSec + dt,
+            totalDistanceMeters = state.totalDistanceMeters + stepDist,
+            isNearParkedVehicle = distToCar <= 4.8f,
+            rpmNorm = 0.12f,
+            lastImpactIntensity = 0f
         )
     }
 }

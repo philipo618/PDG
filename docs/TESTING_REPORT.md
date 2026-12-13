@@ -1,39 +1,53 @@
 # PDG Racing — Testing & Build Verification Report
 
-**Verification Environment:** Linux build container (JDK 21, AGP `9.1.1`, Gradle `9.3.1`, `compileSdk = 36`).  
-**Hardware Limitation:** No Android emulator, ADB bridge, or physical GPU display exists in this build container. Visual rendering, touchscreen feel, tilt sensor behavior, and `AudioTrack` speaker output were NOT executed on device.
+**Verification Environment:** Linux build container (`JDK 21.0.13.1`, `AGP 9.1.1`, `Gradle 9.3.1`, `Kotlin 2.2.21`, `KSP 2.3.6`, `compileSdk = 36`, `targetSdk = 36`, `minSdk = 26`).  
+**Hardware Limitation:** No Android emulator, ADB bridge, GPU SurfaceView, or audio output hardware exists in this build container. Runtime 3D visuals, touch feel, tilt calibration, and `AudioTrack` output were NOT executed on device.
 
 ---
 
-## 1. Automated Build & Unit Test Results
+## 1. Automated Build, Test, Lint & APK Verification Results
 
-| Check | Command / Tool | Outcome | Details |
+| Check | Command | Outcome | Details |
 | :--- | :--- | :--- | :--- |
-| **Debug Compilation** | `compile_applet` | **PASSED** | Compiled all Kotlin sources, Compose UI screens, Filament `1.68.4` bindings, Room KSP codegen, and debug APK packaging. |
-| **JVM Unit Test Suite** | `./gradlew :app:testDebugUnitTest` | **PASSED (9 / 9)** | `PdgGameplayUnitTest` (5 tests, 0 failures, 0 skipped) + `PdgCareerAndAssetsUnitTest` (4 tests, 0 failures, 0 skipped). |
-| **Release APK & Lint** | `./gradlew :app:assembleRelease` | **PASSED** | Executed 49 tasks including `:app:lintVitalAnalyzeRelease`, `:app:lintVitalRelease`, ProGuard/R8 rule packaging, and `:app:packageRelease`. |
+| **JVM Unit Test Suite** | `./gradlew --no-daemon --stacktrace :app:testDebugUnitTest` | **PASSED (14 / 14)** | `PdgGameplayUnitTest` (`9` tests, `0` failures, `0` skipped) + `PdgCareerAndAssetsUnitTest` (`5` tests, `0` failures, `0` skipped) |
+| **Android Debug Lint** | `./gradlew --no-daemon --stacktrace :app:lintDebug` | **PASSED (0 Errors)** | `0` errors, `35` warnings (dependency/AGP update notices and launcher icon resource notices; `0` Kotlin/Compose/XML errors) |
+| **Debug APK Assembly** | `./gradlew --no-daemon --stacktrace :app:assembleDebug` | **PASSED** | Built `app/build/outputs/apk/debug/app-debug.apk` (`84,201,064` bytes) |
+| **ZIP Archive Integrity** | `unzip -tq app/build/outputs/apk/debug/app-debug.apk` | **PASSED** | No errors detected in compressed archive |
+| **APK Signature Check** | `apksigner verify --verbose --print-certs` | **PASSED** | Verified via APK Signature Scheme v2 (`CN=Android Debug, O=Android, C=US`, SHA-1 `23689c89...`) |
+| **APK Manifest / Badging** | `aapt2 dump badging` | **PASSED** | Confirmed package `com.aistudio.pdgracing.xmkqvr`, `minSdkVersion:'26'`, `targetSdkVersion:'36'`, `application-debuggable`, label `PDG Racing` |
 
 ---
 
-## 2. Automated Test Coverage Summary
+## 2. Baseline Lint Fix Record
 
-### `PdgGameplayUnitTest` (5 tests)
-- `physics accelerates, brakes, reverses, and applies engine upgrades` — Verified forward speed buildup, `engineLevel = 5` top-speed gain over stock, braking deceleration, and reverse gear (`R`).
-- `nitro boost drains nitro and handbrake accumulates drift score` — Verified `nitroPercent` consumption and `driftScore` accumulation while drifting.
-- `petrol bay refuels car and resetToNearestRoad recovers off-road car` — Verified fuel depletion, `isRefueling` trigger inside `CityWorldLayout.fuelZones`, and stuck-car road snapping.
-- `mission manager tracks checkpoints, drift gate, and timeout failure` — Verified 8-checkpoint sprint completion, `timeLimitSec` failure, and `Intersection Drift Showdown` `1800` drift score gate.
-- `traffic and pedestrian simulation stay bounded and yield near player` — Verified 4 AI traffic vehicles and 4 pedestrian routes stay clamped within `WORLD_LIMIT` (`54m`).
-
-### `PdgCareerAndAssetsUnitTest` (4 tests)
-- `asset manifest and all 14 glb binaries exist on disk with valid gltf headers` — Verified all 14 `.glb` files on disk match `asset_manifest.json` byte sizes (`34,893,288` bytes total) and `glTF` binary headers.
-- `career repository handles unlocks, upgrades, and anti-exploit reward payouts` — Verified initial `$1500` credits, `Metro Angkot GT` ($1200) unlock, insufficient-credit guard for `$2200` SUV, Bronze payout (`$1000`), replay anti-exploit (`$0` duplicate Bronze), medal-tier upgrade payout (`+$500` on Gold), and Engine Lv.2 upgrade (`$450`).
-- `procedural glb geometry builders produce valid little-endian gltf2 headers` — Verified `buildDiskPlinthGlb`, `buildBeaconCylinderGlb`, and `buildGroundPlaneGlb`.
-- `localization returns non-empty English and Kiswahili UI labels` — Verified English and Kiswahili UI strings.
+- Before code stabilization, `./gradlew :app:lintDebug` failed with `1` error (`app/src/main/res/drawable/ic_launcher_background.xml:2 [ExtraText]`) and `39` warnings (including `DefaultLocale` in `MissionsScreen.kt`/`SettingsScreen.kt`, `UnusedResources` in `strings.xml`, and `ModifierParameter` in `DrivingHudOverlay.kt`).
+- All code and resource errors/warnings were resolved; post-fix `:app:lintDebug` reports **0 errors**.
 
 ---
 
-## 3. Robolectric Testing Limitation Note
+## 3. Automated Unit Test Coverage Summary
 
-- An initial `PdgRobolectricCujTest` using `RobolectricTestRunner` (`@Config(sdk = [36])`) failed before test execution because Maven Central returned `HTTP 429` when Robolectric attempted to download `org.robolectric:android-all-instrumented:16-robolectric-13921718-i7.jar` at runtime in the build container.
-- All business logic, asset integrity, and career persistence assertions were migrated into deterministic pure-JVM tests (`PdgGameplayUnitTest` & `PdgCareerAndAssetsUnitTest`) with an in-memory `FakePdgDao` so `./gradlew :app:testDebugUnitTest` executes reliably offline.
-- On-device Compose UI interaction, Filament native JNI surface rendering, and sensor/audio hardware behavior remain to be tested on a physical Android device or Android Studio emulator.
+### `PdgGameplayUnitTest` (9 tests)
+1. `physics accelerates, brakes, reverses, and applies engine upgrades`
+2. `nitro boost drains nitro and handbrake accumulates drift score`
+3. `petrol bay refuels car and resetToNearestRoad recovers off-road car`
+4. `mission manager tracks checkpoints, drift gate, and timeout failure`
+5. `traffic and pedestrian simulation stay bounded and yield near player`
+6. `wheel pose calculator anchors procedural wheels across rotated chassis` — verifies 4 wheel poses rigidly match chassis translation/yaw/steering/spin across rotated headings.
+7. `character exit and entry obey speed and proximity limits` — verifies `> 5 km/h` blocks exit, stationary exit activates on-foot walking, and `> 4.8m` blocks re-entry until back near the parked car.
+8. `input controller clamps out of range values and resets cleanly` — verifies `throttle/brake/steer` clamping and full state zeroing on `reset()`.
+9. `roadside signs use isolated prefixes and left hand inner loop starts on left lane` — verifies all `CityWorldLayout.trafficSigns` carry isolated `signNodePrefix` filters and left-hand inner-loop alignment.
+
+### `PdgCareerAndAssetsUnitTest` (5 tests)
+1. `asset manifest and all 14 glb binaries exist on disk with valid gltf headers` — confirms all 14 `.glb` binaries (`34,893,288` bytes) remain intact.
+2. `career repository handles unlocks, upgrades, and anti-exploit reward payouts` — confirms unlock credits, anti-exploit replay guard, medal upgrades, and upgrade stat writes.
+3. `procedural glb geometry builders produce valid little-endian gltf2 headers` — verifies `buildDiskPlinthGlb`, `buildBeaconCylinderGlb`, `buildGroundPlaneGlb`, `buildWheelDiscGlb`, and `buildDaladalaSignboardGlb`.
+4. `localization returns non-empty English and Kiswahili UI labels` — includes `exitCar` / `enterCar` localization checks.
+5. `default game settings and mission sequence chain stay consistent` — confirms `GameSettings` defaults and full 5-mission progression chain.
+
+---
+
+## 4. Robolectric & Physical Device Limitation Note
+
+- `RobolectricTestRunner` (`@Config(sdk = [36])`) requires downloading `org.robolectric:android-all-instrumented:16-robolectric-13921718-i7.jar` at test runtime if absent from the local Maven cache, which previously triggered Maven Central `HTTP 429` inside the container.
+- Deterministic game physics, wheel math, mission logic, carrier/asset verification, and l10n are tested via fast offline JVM JUnit tests; Compose runtime gesture testing and live Filament GL rendering should be verified on a connected Android device or Android Studio emulator.

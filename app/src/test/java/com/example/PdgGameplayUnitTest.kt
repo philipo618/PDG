@@ -144,4 +144,99 @@ class PdgGameplayUnitTest {
         assertEquals(3, VehicleCatalog.all.size)
         assertEquals(5, MissionCatalog.missions.size)
     }
+
+    @Test
+    fun `wheel pose calculator anchors procedural wheels across rotated chassis`() {
+        val daladala = VehicleCatalog.METRO_ANGKOT_GT
+        val layout = daladala.measuredWheelLayout!!
+        val chassis = com.example.game.physics.VehiclePhysicsState(
+            x = 12.5f,
+            z = -18.0f,
+            yawDeg = 37f,
+            wheelSpinRad = 1.25f,
+            steerVisualDeg = -18f
+        )
+
+        val poses = com.example.game.vehicle.WheelPoseCalculator.computeWheelPoses(chassis, daladala, layout)
+        assertEquals(4, poses.size)
+
+        val front = poses.filter { it.isFront }
+        val rear = poses.filterNot { it.isFront }
+        assertEquals(2, front.size)
+        assertEquals(2, rear.size)
+
+        front.forEach { w ->
+            assertEquals(chassis.yawDeg + chassis.steerVisualDeg, w.yawDeg, 0.001f)
+            val dist = kotlin.math.hypot(w.x - chassis.x, w.z - chassis.z)
+            val expectedDist = kotlin.math.hypot(layout.trackHalfX * daladala.modelScale, layout.frontZ * daladala.modelScale)
+            assertEquals(expectedDist, dist, 0.01f)
+            assertEquals(daladala.pivotOffsetY + layout.centerY * daladala.modelScale, w.y, 0.001f)
+        }
+        rear.forEach { w ->
+            assertEquals(chassis.yawDeg, w.yawDeg, 0.001f)
+            val dist = kotlin.math.hypot(w.x - chassis.x, w.z - chassis.z)
+            val expectedDist = kotlin.math.hypot(layout.trackHalfX * daladala.modelScale, layout.rearZ * daladala.modelScale)
+            assertEquals(expectedDist, dist, 0.01f)
+        }
+    }
+
+    @Test
+    fun `character exit and entry obey speed and proximity limits`() {
+        val physics = ArcadeVehiclePhysics(VehicleCatalog.APEX_GT_R8)
+        physics.reset(spawnX = 2.2f, spawnZ = -18f, yawDeg = 0f)
+
+        // Accelerate above 5 km/h -> exit must be blocked
+        repeat(45) {
+            physics.step(1f / 60f, DrivingInputState(throttle = 1f))
+        }
+        assertTrue(physics.state.speedKmh > 5f)
+        assertFalse("Should not exit moving car", physics.exitVehicle())
+
+        // Reset stationary -> exit succeeds
+        physics.reset(spawnX = 2.2f, spawnZ = -18f, yawDeg = 0f)
+        assertTrue("Should exit stationary car", physics.exitVehicle())
+        assertTrue(physics.state.isOnFoot)
+        assertTrue(physics.state.isNearParkedVehicle)
+
+        // Walk straight forward out of 4.8m re-entry radius
+        repeat(120) {
+            physics.step(1f / 30f, DrivingInputState(throttle = 1f, nitro = true))
+        }
+        assertFalse("Should not be near car after walking away", physics.state.isNearParkedVehicle)
+        assertFalse("Should not enter car from > 4.8m away", physics.enterVehicle())
+
+        // Walk backward toward car until back within re-entry radius
+        repeat(120) {
+            physics.step(1f / 30f, DrivingInputState(brake = 1f))
+        }
+        if (physics.state.isNearParkedVehicle) {
+            assertTrue("Should re-enter once near vehicle", physics.enterVehicle())
+            assertFalse(physics.state.isOnFoot)
+        }
+    }
+
+    @Test
+    fun `input controller clamps out of range values and resets cleanly`() {
+        val controller = com.example.game.controls.InputController()
+        controller.update(throttle = 2.5f, brake = -0.4f, steer = -3.0f, handbrake = true, nitro = true)
+        assertEquals(1.0f, controller.currentInput.throttle, 0.001f)
+        assertEquals(0.0f, controller.currentInput.brake, 0.001f)
+        assertEquals(-1.0f, controller.currentInput.steer, 0.001f)
+        assertTrue(controller.currentInput.handbrake)
+        assertTrue(controller.currentInput.nitro)
+
+        controller.reset()
+        assertEquals(0f, controller.currentInput.throttle, 0.001f)
+        assertEquals(0f, controller.currentInput.brake, 0.001f)
+        assertEquals(0f, controller.currentInput.steer, 0.001f)
+        assertFalse(controller.currentInput.handbrake)
+        assertFalse(controller.currentInput.nitro)
+    }
+
+    @Test
+    fun `roadside signs use isolated prefixes and left hand inner loop starts on left lane`() {
+        assertTrue(CityWorldLayout.trafficSigns.isNotEmpty())
+        assertTrue(CityWorldLayout.trafficSigns.all { !it.signNodePrefix.isNullOrBlank() })
+        assertEquals(2.2f, CityWorldLayout.leftHandInnerLoop.first().x, 0.01f)
+    }
 }

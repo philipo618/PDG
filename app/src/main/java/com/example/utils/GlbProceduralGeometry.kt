@@ -91,6 +91,136 @@ object GlbProceduralGeometry {
         )
     }
 
+    /**
+     * Procedural metallic wheel disc/spoke ring oriented along X-axis for single-mesh vehicles
+     * without rigged wheel nodes in their original GLB.
+     */
+    fun buildWheelDiscGlb(
+        radius: Float = 0.16f,
+        width: Float = 0.045f,
+        sides: Int = 18
+    ): ByteBuffer {
+        val posList = ArrayList<Float>()
+        val normList = ArrayList<Float>()
+        val idxList = ArrayList<Short>()
+        val halfW = width * 0.5f
+
+        for (i in 0..sides) {
+            val theta = (i.toFloat() / sides) * (Math.PI * 2.0)
+            val ny = cos(theta).toFloat()
+            val nz = sin(theta).toFloat()
+            val py = ny * radius
+            val pz = nz * radius
+            posList.add(-halfW); posList.add(py); posList.add(pz)
+            normList.add(0f); normList.add(ny); normList.add(nz)
+            posList.add(halfW); posList.add(py); posList.add(pz)
+            normList.add(0f); normList.add(ny); normList.add(nz)
+        }
+        for (i in 0 until sides) {
+            val l0 = (i * 2).toShort()
+            val r0 = (i * 2 + 1).toShort()
+            val l1 = ((i + 1) * 2).toShort()
+            val r1 = ((i + 1) * 2 + 1).toShort()
+            idxList.add(l0); idxList.add(r0); idxList.add(l1)
+            idxList.add(l1); idxList.add(r0); idxList.add(r1)
+        }
+
+        // Left & right alloy hubcap discs with offset radial marker
+        val addCap = { xPos: Float, nx: Float, flip: Boolean ->
+            val center = (posList.size / 3).toShort()
+            posList.add(xPos); posList.add(0f); posList.add(0f)
+            normList.add(nx); normList.add(0f); normList.add(0f)
+            val ringStart = posList.size / 3
+            for (i in 0..sides) {
+                val theta = (i.toFloat() / sides) * (Math.PI * 2.0)
+                // Slight radial spoke notch every 3rd vertex makes rotation visible
+                val spokeR = if (i % 3 == 0) radius * 0.96f else radius * 0.78f
+                posList.add(xPos)
+                posList.add(cos(theta).toFloat() * spokeR)
+                posList.add(sin(theta).toFloat() * spokeR)
+                normList.add(nx); normList.add(0f); normList.add(0f)
+            }
+            for (i in 0 until sides) {
+                if (flip) {
+                    idxList.add(center); idxList.add((ringStart + i + 1).toShort()); idxList.add((ringStart + i).toShort())
+                } else {
+                    idxList.add(center); idxList.add((ringStart + i).toShort()); idxList.add((ringStart + i + 1).toShort())
+                }
+            }
+        }
+        addCap(-halfW - 0.002f, -1f, true)
+        addCap(halfW + 0.002f, 1f, false)
+
+        return packGlb(
+            positions = posList.toFloatArray(),
+            normals = normList.toFloatArray(),
+            indices = idxList.toShortArray(),
+            minBound = floatArrayOf(-halfW - 0.002f, -radius, -radius),
+            maxBound = floatArrayOf(halfW + 0.002f, radius, radius),
+            baseColor = floatArrayOf(0.76f, 0.80f, 0.86f, 1.0f),
+            emissiveColor = floatArrayOf(0.06f, 0.07f, 0.08f),
+            alphaBlend = false,
+            metallic = 0.75f,
+            roughness = 0.28f
+        )
+    }
+
+    /**
+     * Non-destructive Tanzanian Daladala roof route board & coastal gold-blue livery bar
+     * attached over angkot-minivan.glb without mutating the original GLB asset.
+     */
+    fun buildDaladalaSignboardGlb(
+        halfW: Float = 0.28f,
+        halfH: Float = 0.055f,
+        halfD: Float = 0.08f,
+        r: Float = 1.0f,
+        g: Float = 0.78f,
+        b: Float = 0.14f
+    ): ByteBuffer {
+        val positions = floatArrayOf(
+            // Front (+Z)
+            -halfW, -halfH, halfD,  halfW, -halfH, halfD,  halfW, halfH, halfD,  -halfW, halfH, halfD,
+            // Back (-Z)
+            halfW, -halfH, -halfD, -halfW, -halfH, -halfD, -halfW, halfH, -halfD, halfW, halfH, -halfD,
+            // Top (+Y)
+            -halfW, halfH, halfD,   halfW, halfH, halfD,   halfW, halfH, -halfD, -halfW, halfH, -halfD,
+            // Bottom (-Y)
+            -halfW, -halfH, -halfD, halfW, -halfH, -halfD, halfW, -halfH, halfD, -halfW, -halfH, halfD,
+            // Right (+X)
+            halfW, -halfH, halfD,   halfW, -halfH, -halfD, halfW, halfH, -halfD, halfW, halfH, halfD,
+            // Left (-X)
+            -halfW, -halfH, -halfD, -halfW, -halfH, halfD, -halfW, halfH, halfD, -halfW, halfH, -halfD
+        )
+        val normals = floatArrayOf(
+            0f, 0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f,
+            0f, 0f, -1f, 0f, 0f, -1f, 0f, 0f, -1f, 0f, 0f, -1f,
+            0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f, 0f,
+            0f, -1f, 0f, 0f, -1f, 0f, 0f, -1f, 0f, 0f, -1f, 0f,
+            1f, 0f, 0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f, 0f, 0f,
+            -1f, 0f, 0f, -1f, 0f, 0f, -1f, 0f, 0f, -1f, 0f, 0f
+        )
+        val indices = shortArrayOf(
+            0, 1, 2, 0, 2, 3,
+            4, 5, 6, 4, 6, 7,
+            8, 9, 10, 8, 10, 11,
+            12, 13, 14, 12, 14, 15,
+            16, 17, 18, 16, 18, 19,
+            20, 21, 22, 20, 22, 23
+        )
+        return packGlb(
+            positions = positions,
+            normals = normals,
+            indices = indices,
+            minBound = floatArrayOf(-halfW, -halfH, -halfD),
+            maxBound = floatArrayOf(halfW, halfH, halfD),
+            baseColor = floatArrayOf(r, g, b, 1.0f),
+            emissiveColor = floatArrayOf(r * 0.45f, g * 0.45f, b * 0.45f),
+            alphaBlend = false,
+            metallic = 0.1f,
+            roughness = 0.35f
+        )
+    }
+
     fun buildGroundPlaneGlb(
         halfSize: Float = 86f,
         r: Float = 0.16f,

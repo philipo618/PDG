@@ -35,6 +35,7 @@ class PdgAudioEngine {
     @Volatile private var chimeSamplesRemaining = 0
     @Volatile private var chimeFreq = 880f
 
+    private val trackLock = Any()
     private var workerThread: Thread? = null
     private var audioTrack: AudioTrack? = null
 
@@ -45,92 +46,106 @@ class PdgAudioEngine {
     }
 
     fun startLoop() {
-        if (isReleased) return
-        isPaused = false
-        if (workerThread?.isAlive == true) return
+        synchronized(trackLock) {
+            if (isReleased) return
+            isPaused = false
+            if (workerThread?.isAlive == true && audioTrack != null) return
 
-        runCatching {
-            val minBuf = AudioTrack.getMinBufferSize(
-                SAMPLE_RATE,
-                AudioFormat.CHANNEL_OUT_MONO,
-                AudioFormat.ENCODING_PCM_16BIT
-            ).coerceAtLeast(CHUNK_SAMPLES * 4)
+            runCatching {
+                val minBuf = AudioTrack.getMinBufferSize(
+                    SAMPLE_RATE,
+                    AudioFormat.CHANNEL_OUT_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT
+                ).coerceAtLeast(CHUNK_SAMPLES * 4)
 
-            val track = AudioTrack.Builder()
-                .setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_GAME)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build()
-                )
-                .setAudioFormat(
-                    AudioFormat.Builder()
-                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setSampleRate(SAMPLE_RATE)
-                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                        .build()
-                )
-                .setBufferSizeInBytes(minBuf)
-                .setTransferMode(AudioTrack.MODE_STREAM)
-                .build()
+                val track = AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_GAME)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(SAMPLE_RATE)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build()
+                    )
+                    .setBufferSizeInBytes(minBuf)
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .build()
 
-            track.play()
-            audioTrack = track
+                track.play()
+                audioTrack = track
 
-            workerThread = thread(start = true, isDaemon = true, name = "pdg-audio-synth") {
-                val pcm = ShortArray(CHUNK_SAMPLES)
-                var phase1 = 0.0
-                var phase2 = 0.0
-                var phase3 = 0.0
-                var chimePhase = 0.0
-                var smoothedRpm = 0.16f
+                workerThread = thread(start = true, isDaemon = true, name = "pdg-audio-synth") {
+                    val pcm = ShortArray(CHUNK_SAMPLES)
+                    var phase1 = 0.0
+                    var phase2 = 0.0
+                    var phase3 = 0.0
+                    var chimePhase = 0.0
+                    var smoothedRpm = 0.16f
 
-                while (!isReleased) {
-                    if (isPaused || !soundEnabled) {
-                        Thread.sleep(25)
-                        continue
-                    }
+                    try {
+                        while (!isReleased) {
+                            if (isPaused || !soundEnabled) {
+                                Thread.sleep(25)
+                                continue
+                            }
 
-                    smoothedRpm += (targetRpm - smoothedRpm) * 0.12f
-                    val baseFreq = 52.0 + smoothedRpm * 168.0
-                    val engGain = engineVolume * (0.14f + targetThrottle * 0.12f)
-                    val sfxGain = sfxVolume
+                            smoothedRpm += (targetRpm - smoothedRpm) * 0.12f
+                            val baseFreq = 52.0 + smoothedRpm * 168.0
+                            val engGain = engineVolume * (0.14f + targetThrottle * 0.12f)
+                            val sfxGain = sfxVolume
 
-                    for (i in pcm.indices) {
-                        phase1 = (phase1 + (2.0 * PI * baseFreq) / SAMPLE_RATE) % (2.0 * PI)
-                        phase2 = (phase2 + (2.0 * PI * baseFreq * 2.0) / SAMPLE_RATE) % (2.0 * PI)
-                        phase3 = (phase3 + (2.0 * PI * baseFreq * 3.0) / SAMPLE_RATE) % (2.0 * PI)
+                            for (i in pcm.indices) {
+                                phase1 = (phase1 + (2.0 * PI * baseFreq) / SAMPLE_RATE) % (2.0 * PI)
+                                phase2 = (phase2 + (2.0 * PI * baseFreq * 2.0) / SAMPLE_RATE) % (2.0 * PI)
+                                phase3 = (phase3 + (2.0 * PI * baseFreq * 3.0) / SAMPLE_RATE) % (2.0 * PI)
 
-                        var sample = (
-                            sin(phase1) * 0.55 +
-                                sin(phase2) * 0.30 +
-                                sin(phase3) * 0.15
-                            ) * engGain
+                                var sample = (
+                                    sin(phase1) * 0.55 +
+                                        sin(phase2) * 0.30 +
+                                        sin(phase3) * 0.15
+                                    ) * engGain
 
-                        if (targetDrifting) {
-                            sample += (Random.nextFloat() * 2f - 1f) * 0.11f * sfxGain
+                                if (targetDrifting) {
+                                    sample += (Random.nextFloat() * 2f - 1f) * 0.11f * sfxGain
+                                }
+                                if (targetNitro) {
+                                    sample += (Random.nextFloat() * 2f - 1f) * 0.14f * sfxGain
+                                }
+                                if (impactBurst > 0.01f) {
+                                    sample += (Random.nextFloat() * 2f - 1f) * impactBurst * 0.45f * sfxGain
+                                    impactBurst *= 0.996f
+                                }
+                                if (chimeSamplesRemaining > 0) {
+                                    chimePhase = (chimePhase + (2.0 * PI * chimeFreq) / SAMPLE_RATE) % (2.0 * PI)
+                                    sample += sin(chimePhase) * 0.24f * sfxGain
+                                    chimeSamplesRemaining--
+                                }
+
+                                val clamped = sample.coerceIn(-0.95, 0.95)
+                                pcm[i] = (clamped * Short.MAX_VALUE).toInt().toShort()
+                            }
+
+                            val written = runCatching { track.write(pcm, 0, pcm.size) }.getOrElse { -1 }
+                            if (written < 0) break
                         }
-                        if (targetNitro) {
-                            sample += (Random.nextFloat() * 2f - 1f) * 0.14f * sfxGain
+                    } catch (_: InterruptedException) {
+                        // Normal shutdown
+                    } finally {
+                        synchronized(trackLock) {
+                            runCatching {
+                                track.pause()
+                                track.flush()
+                                track.release()
+                            }
+                            if (audioTrack === track) {
+                                audioTrack = null
+                            }
                         }
-                        if (impactBurst > 0.01f) {
-                            sample += (Random.nextFloat() * 2f - 1f) * impactBurst * 0.45f * sfxGain
-                            impactBurst *= 0.996f
-                        }
-                        if (chimeSamplesRemaining > 0) {
-                            chimePhase = (chimePhase + (2.0 * PI * chimeFreq) / SAMPLE_RATE) % (2.0 * PI)
-                            sample += sin(chimePhase) * 0.24f * sfxGain
-                            chimeSamplesRemaining--
-                        }
-
-                        val clamped = sample.coerceIn(-0.95, 0.95)
-                        pcm[i] = (clamped * Short.MAX_VALUE).toInt().toShort()
-                    }
-
-                    runCatching {
-                        track.write(pcm, 0, pcm.size)
-                    }.onFailure {
-                        break
                     }
                 }
             }
@@ -162,20 +177,26 @@ class PdgAudioEngine {
     }
 
     fun pauseLoop() {
-        isPaused = true
-        targetDrifting = false
-        targetNitro = false
+        synchronized(trackLock) {
+            isPaused = true
+            targetDrifting = false
+            targetNitro = false
+        }
     }
 
     fun release() {
-        if (isReleased) return
-        isReleased = true
-        isPaused = true
-        runCatching {
-            audioTrack?.pause()
-            audioTrack?.flush()
-            audioTrack?.release()
+        synchronized(trackLock) {
+            if (isReleased) return
+            isReleased = true
+            isPaused = true
+            workerThread?.interrupt()
+            runCatching {
+                audioTrack?.pause()
+                audioTrack?.flush()
+                audioTrack?.release()
+            }
+            audioTrack = null
+            workerThread = null
         }
-        audioTrack = null
     }
 }

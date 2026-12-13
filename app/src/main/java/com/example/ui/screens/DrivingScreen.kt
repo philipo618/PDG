@@ -243,6 +243,10 @@ fun DrivingScreen(
                     clearTouchInputs()
                     engineRef?.recoverStuckCar()
                 },
+                onToggleOnFoot = {
+                    clearTouchInputs()
+                    engineRef?.toggleOnFootMode()
+                },
                 onRestartMission = {
                     onClearResult()
                     isPaused = false

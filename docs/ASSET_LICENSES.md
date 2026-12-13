@@ -1,6 +1,6 @@
 # PDG Asset Licenses and Attribution
 
-All 14 original `.glb` models were imported from the `philipo618/PDG` repository without accompanying `LICENSE` or `ATTRIBUTION` sidecar files. Per project policy, unverified licenses are explicitly marked **Needs verification** rather than assumed.
+All 14 original `.glb` models were imported from the `philipo618/PDG` repository without accompanying `LICENSE` or `ATTRIBUTION` sidecar files. Per project policy, unverified licenses remain explicitly marked **Needs verification** rather than assumed. During Pre-Debug APK stabilization, all 14 `.glb` binaries (`34,893,288` bytes total) were verified unmodified against `app/src/main/assets/game/config/asset_manifest.json`.
 
 | Category | Filename | Reported / Suspected License | Attribution / Source Status | Action Required Before Release |
 |---|---|---|---|---|

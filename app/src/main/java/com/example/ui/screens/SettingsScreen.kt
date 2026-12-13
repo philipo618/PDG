@@ -234,7 +234,7 @@ fun SettingsScreen(
 
                     SliderSettingRow(
                         label = strings.steeringSensitivity,
-                        valueLabel = String.format("%.1fx", draft.steeringSensitivity),
+                        valueLabel = String.format(java.util.Locale.US, "%.1fx", draft.steeringSensitivity),
                         value = draft.steeringSensitivity,
                         range = 0.5f..1.6f,
                         onValueChange = { draft = draft.copy(steeringSensitivity = it) }

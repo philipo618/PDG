@@ -133,7 +133,9 @@ class PdgCareerAndAssetsUnitTest {
         val buffers = listOf(
             GlbProceduralGeometry.buildDiskPlinthGlb(),
             GlbProceduralGeometry.buildBeaconCylinderGlb(),
-            GlbProceduralGeometry.buildGroundPlaneGlb()
+            GlbProceduralGeometry.buildGroundPlaneGlb(),
+            GlbProceduralGeometry.buildWheelDiscGlb(),
+            GlbProceduralGeometry.buildDaladalaSignboardGlb()
         )
         buffers.forEach { buf ->
             assertTrue(buf.remaining() > 20)
@@ -149,5 +151,22 @@ class PdgCareerAndAssetsUnitTest {
         assertEquals("Tap to start".uppercase(), en.tapToStart)
         assertEquals("GUSA KUANZA", sw.tapToStart)
         assertTrue(sw.garage.isNotBlank() && sw.missions.isNotBlank() && sw.settings.isNotBlank())
+        assertTrue(en.exitCar.isNotBlank() && en.enterCar.isNotBlank())
+        assertTrue(sw.exitCar.isNotBlank() && sw.enterCar.isNotBlank())
+    }
+
+    @Test
+    fun `default game settings and mission sequence chain stay consistent`() {
+        val defaults = com.example.data.local.GameSettings()
+        assertEquals(0.0f, defaults.musicVolume, 0.001f)
+        assertEquals(1.0f, defaults.steeringSensitivity, 0.001f)
+        assertTrue(defaults.soundEnabled)
+        assertTrue(defaults.showMinimap)
+
+        val repo = CareerRepository(FakePdgDao())
+        val first = MissionCatalog.missions.first()
+        val next = repo.getNextMission(first.id)
+        assertEquals(MissionCatalog.missions[1].id, next?.id)
+        assertEquals(null, repo.getNextMission(MissionCatalog.missions.last().id))
     }
 }

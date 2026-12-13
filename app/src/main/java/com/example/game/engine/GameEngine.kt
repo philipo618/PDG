@@ -87,7 +87,7 @@ class GameEngine(
     val missionManager = MissionManager()
     val worldManager = WorldEnvironmentManager()
     val trafficSim = TrafficAndPedestrianSim()
-    val worldScene = DrivingWorldScene(assetLoader, sceneGraph)
+    val worldScene = DrivingWorldScene(assetLoader, sceneGraph, host.engine)
 
     private val scope = CoroutineScope(Dispatchers.Main + Job())
     private val choreographer = Choreographer.getInstance()
@@ -140,8 +140,9 @@ class GameEngine(
                 playerSpec = activeVehicleSpec,
                 trafficAgents = trafficSim.trafficAgents,
                 pedestrians = trafficSim.pedestrianAgents,
-                onPlayerLoaded = { asset ->
+                onPlayerLoaded = { asset, wheels, roofSign ->
                     vehicleController.bindAsset(host.engine, asset)
+                    vehicleController.bindProceduralAttachments(wheels, roofSign)
                     vehicleController.syncVisuals(host.engine, sceneGraph, asset)
                 }
             )
@@ -205,11 +206,26 @@ class GameEngine(
         publishTelemetry()
     }
 
+    fun toggleOnFootMode(): Boolean {
+        val changed = if (!physics.state.isOnFoot) {
+            physics.exitVehicle()
+        } else {
+            physics.enterVehicle()
+        }
+        if (changed) {
+            cameraController.reset()
+            inputController.reset()
+            publishTelemetry()
+        }
+        return changed
+    }
+
     fun start() {
         if (lifecycleState == EngineLifecycleState.RELEASED) return
         if (lifecycleState != EngineLifecycleState.RUNNING) {
             lifecycleState = EngineLifecycleState.RUNNING
             lastFrameNanos = 0L
+            choreographer.removeFrameCallback(frameCallback)
             choreographer.postFrameCallback(frameCallback)
             audioEngine.startLoop()
             if (settings.steeringMode == com.example.data.local.SteeringMode.TILT) {
@@ -258,19 +274,32 @@ class GameEngine(
             if (st.lastImpactIntensity > 0.18f) {
                 audioEngine.playCollision(st.lastImpactIntensity)
             }
-            audioEngine.updateTelemetry(
-                rpmNorm = st.rpmNorm,
-                throttle = effectiveInput.throttle,
-                isDrifting = st.isDrifting,
-                isNitro = st.isNitroActive
-            )
+            if (st.isOnFoot) {
+                audioEngine.updateTelemetry(
+                    rpmNorm = 0.12f,
+                    throttle = 0f,
+                    isDrifting = false,
+                    isNitro = false
+                )
+            } else {
+                audioEngine.updateTelemetry(
+                    rpmNorm = st.rpmNorm,
+                    throttle = effectiveInput.throttle,
+                    isDrifting = st.isDrifting,
+                    isNitro = st.isNitroActive
+                )
+            }
+
+            val activeX = if (st.isOnFoot) st.charX else st.x
+            val activeZ = if (st.isOnFoot) st.charZ else st.z
+            val activeYaw = if (st.isOnFoot) st.charYawDeg else st.yawDeg
 
             val prevCheckpoint = missionManager.state.checkpointIndex
             val nitroReward = missionManager.update(
                 dt = dt,
-                playerX = st.x,
-                playerZ = st.z,
-                playerYawDeg = st.yawDeg,
+                playerX = activeX,
+                playerZ = activeZ,
+                playerYawDeg = activeYaw,
                 effectiveDriftScore = st.driftScore
             )
             if (nitroReward > 0f) {
@@ -295,7 +324,8 @@ class GameEngine(
                 checkpointIndex = missionManager.state.checkpointIndex,
                 beaconSpinDeg = beaconSpinDeg,
                 trafficAgents = trafficSim.trafficAgents,
-                pedestrians = trafficSim.pedestrianAgents
+                pedestrians = trafficSim.pedestrianAgents,
+                playerState = st
             )
             val targetFov = cameraController.updateFollowCamera(
                 camera = host.camera,

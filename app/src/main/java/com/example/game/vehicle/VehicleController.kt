@@ -6,6 +6,8 @@ import com.example.game.physics.VehiclePhysicsState
 import com.example.game.scene.SceneGraphManager
 import com.google.android.filament.Engine
 import com.google.android.filament.gltfio.FilamentAsset
+import kotlin.math.cos
+import kotlin.math.sin
 
 class VehicleController(
     private var spec: VehicleSpec,
@@ -13,11 +15,21 @@ class VehicleController(
 ) {
     private var wheelEntities: List<Pair<Int, FloatArray>> = emptyList()
     private var steeringWheelEntity: Pair<Int, FloatArray>? = null
+    private var proceduralWheelAssets: List<FilamentAsset> = emptyList()
+    private var daladalaOverlayAsset: FilamentAsset? = null
 
     fun updateSpec(newSpec: VehicleSpec) {
         spec = newSpec
         wheelEntities = emptyList()
         steeringWheelEntity = null
+    }
+
+    fun bindProceduralAttachments(
+        wheels: List<FilamentAsset>,
+        daladalaOverlay: FilamentAsset?
+    ) {
+        proceduralWheelAssets = wheels
+        daladalaOverlayAsset = daladalaOverlay
     }
 
     fun bindAsset(engine: Engine, asset: FilamentAsset) {
@@ -93,6 +105,42 @@ class VehicleController(
                 Matrix.multiplyMM(out, 0, baseMat, 0, rot, 0)
                 tm.setTransform(inst, out)
             }
+        }
+
+        val layout = spec.measuredWheelLayout
+        if (!spec.hasRiggedWheels && layout != null && proceduralWheelAssets.size == 4) {
+            val poses = WheelPoseCalculator.computeWheelPoses(st, spec, layout)
+            proceduralWheelAssets.forEachIndexed { idx, wAsset ->
+                val p = poses[idx]
+                val inst = tm.getInstance(wAsset.root)
+                if (inst != 0) {
+                    val m = FloatArray(16)
+                    Matrix.setIdentityM(m, 0)
+                    Matrix.translateM(m, 0, p.x, p.y, p.z)
+                    Matrix.rotateM(m, 0, p.yawDeg, 0f, 1f, 0f)
+                    Matrix.rotateM(m, 0, p.spinDeg, 1f, 0f, 0f)
+                    Matrix.scaleM(m, 0, spec.modelScale, spec.modelScale, spec.modelScale)
+                    tm.setTransform(inst, m)
+                }
+            }
+        }
+
+        daladalaOverlayAsset?.let { roofSign ->
+            val yawRad = Math.toRadians(st.yawDeg.toDouble()).toFloat()
+            val forwardOff = 0.48f * spec.modelScale
+            val sx = st.x + sin(yawRad) * forwardOff
+            val sz = st.z + cos(yawRad) * forwardOff
+            val sy = spec.pivotOffsetY + 0.49f * spec.modelScale
+            sceneGraph.setTransform(
+                entity = roofSign.root,
+                x = sx,
+                y = sy,
+                z = sz,
+                yawDeg = st.yawDeg,
+                pitchDeg = st.bodyPitchDeg,
+                rollDeg = st.bodyRollDeg,
+                scale = spec.modelScale
+            )
         }
     }
 }

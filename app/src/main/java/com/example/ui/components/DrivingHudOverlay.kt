@@ -22,10 +22,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Cameraswitch
+import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Refresh
@@ -38,6 +40,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -104,6 +107,7 @@ fun DrivingHudOverlay(
     onPauseToggle: () -> Unit,
     onCycleCamera: () -> Unit,
     onResetStuckCar: () -> Unit,
+    onToggleOnFoot: () -> Unit,
     onRestartMission: () -> Unit,
     onNextMission: () -> Unit,
     onReturnToGarage: () -> Unit,
@@ -149,6 +153,15 @@ fun DrivingHudOverlay(
                 testTag = "hud_reset_car_button",
                 onClick = onResetStuckCar
             )
+            if ((!vehicle.isOnFoot && vehicle.speedKmh < 5f) || (vehicle.isOnFoot && vehicle.isNearParkedVehicle)) {
+                HudCircleIconButton(
+                    icon = if (vehicle.isOnFoot) Icons.Rounded.DirectionsCar else Icons.AutoMirrored.Rounded.DirectionsWalk,
+                    contentDescription = if (vehicle.isOnFoot) strings.enterCar else strings.exitCar,
+                    testTag = "hud_vehicle_toggle_button",
+                    badgeText = if (vehicle.isOnFoot) strings.enterCar else strings.exitCar,
+                    onClick = onToggleOnFoot
+                )
+            }
         }
 
         // TOP-CENTER: Timer, Tanzanian Signpost / Waypoint, Mission Objective
@@ -303,7 +316,7 @@ fun DrivingHudOverlay(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "${vehicle.speedKmh.toInt()}",
+                        text = if (vehicle.isOnFoot) "${(vehicle.charSpeedMs * 3.6f).toInt()}" else "${vehicle.speedKmh.toInt()}",
                         style = MaterialTheme.typography.headlineLarge.copy(fontSize = 30.sp),
                         color = TextPrimary
                     )
@@ -316,11 +329,11 @@ fun DrivingHudOverlay(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .background(ChampionshipGold)
+                            .background(if (vehicle.isOnFoot) ElectricCyan else ChampionshipGold)
                             .padding(horizontal = 8.dp, vertical = 2.dp)
                     ) {
                         Text(
-                            text = vehicle.gearLabel,
+                            text = if (vehicle.isOnFoot) "FOOT" else vehicle.gearLabel,
                             style = MaterialTheme.typography.labelLarge,
                             color = MidnightAsphalt
                         )
@@ -343,12 +356,14 @@ fun DrivingHudOverlay(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.Bottom
             ) {
-                HoldActionCircle(
-                    modifier = Modifier.size(58.dp).testTag("hud_handbrake_button"),
-                    activeColor = ChampionshipGold,
-                    onHoldChange = onHandbrakeHold
-                ) {
-                    Text(text = "DRIFT", style = MaterialTheme.typography.labelSmall, color = ChampionshipGold)
+                if (!vehicle.isOnFoot) {
+                    HoldActionCircle(
+                        modifier = Modifier.size(58.dp).testTag("hud_handbrake_button"),
+                        activeColor = ChampionshipGold,
+                        onHoldChange = onHandbrakeHold
+                    ) {
+                        Text(text = "DRIFT", style = MaterialTheme.typography.labelSmall, color = ChampionshipGold)
+                    }
                 }
 
                 HoldActionCircle(
@@ -356,7 +371,11 @@ fun DrivingHudOverlay(
                     activeColor = CrimsonAlert,
                     onHoldChange = onBrakeHold
                 ) {
-                    Text(text = "BRK", style = MaterialTheme.typography.labelLarge, color = TextPrimary)
+                    Text(
+                        text = if (vehicle.isOnFoot) "BACK" else "BRK",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = TextPrimary
+                    )
                 }
 
                 Column(
@@ -370,7 +389,7 @@ fun DrivingHudOverlay(
                     ) {
                         Icon(
                             Icons.Rounded.Bolt,
-                            contentDescription = "Nitro Boost",
+                            contentDescription = if (vehicle.isOnFoot) "Sprint" else "Nitro Boost",
                             tint = ElectricCyan,
                             modifier = Modifier.size(28.dp)
                         )
@@ -382,7 +401,7 @@ fun DrivingHudOverlay(
                         onHoldChange = onGasHold
                     ) {
                         Text(
-                            text = "GAS",
+                            text = if (vehicle.isOnFoot) "WALK" else "GAS",
                             style = MaterialTheme.typography.labelLarge,
                             color = TextPrimary
                         )
@@ -410,10 +429,10 @@ fun DrivingHudOverlay(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(text = strings.pausedTitle, style = MaterialTheme.typography.headlineMedium, color = ChampionshipGold)
-                    ModalButton(strings.resume, EmeraldFuel, "pause_resume_button", onPauseToggle)
-                    ModalButton(strings.restart, RacingBlue, "pause_restart_button", onRestartMission)
-                    ModalButton(strings.returnToGarage, ElevatedCarbon, "pause_garage_button", onReturnToGarage)
-                    ModalButton(strings.mainMenu, CrimsonAlert, "pause_menu_button", onExitToMenu)
+                    ModalButton(strings.resume, EmeraldFuel, "pause_resume_button", onPauseToggle, Modifier.fillMaxWidth())
+                    ModalButton(strings.restart, RacingBlue, "pause_restart_button", onRestartMission, Modifier.fillMaxWidth())
+                    ModalButton(strings.returnToGarage, ElevatedCarbon, "pause_garage_button", onReturnToGarage, Modifier.fillMaxWidth())
+                    ModalButton(strings.mainMenu, CrimsonAlert, "pause_menu_button", onExitToMenu, Modifier.fillMaxWidth())
                 }
             }
         }
@@ -629,6 +648,14 @@ private fun HoldActionCircle(
     content: @Composable () -> Unit
 ) {
     var pressed by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        onDispose {
+            if (pressed) {
+                pressed = false
+                onHoldChange(false)
+            }
+        }
+    }
     Box(
         modifier = modifier
             .clip(CircleShape)
@@ -663,6 +690,14 @@ private fun HoldActionRect(
     content: @Composable () -> Unit
 ) {
     var pressed by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        onDispose {
+            if (pressed) {
+                pressed = false
+                onHoldChange(false)
+            }
+        }
+    }
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
@@ -695,6 +730,12 @@ private fun VirtualSteeringWheel(
     modifier: Modifier = Modifier
 ) {
     var wheelAngleDeg by remember { mutableFloatStateOf(0f) }
+    DisposableEffect(Unit) {
+        onDispose {
+            wheelAngleDeg = 0f
+            onSteerChange(0f)
+        }
+    }
 
     Box(
         modifier = modifier
@@ -752,7 +793,7 @@ private fun ModalButton(
     containerColor: Color,
     testTag: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier.fillMaxWidth()
+    modifier: Modifier = Modifier
 ) {
     Button(
         onClick = onClick,

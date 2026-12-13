@@ -11,6 +11,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 data class CareerState(
     val credits: Int = 1500,
@@ -43,12 +45,19 @@ enum class UpgradeStat {
 
 class CareerRepository(private val dao: PdgDao) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val writeMutex = Mutex()
 
     init {
-        scope.launch { ensureSeeded() }
+        scope.launch {
+            writeMutex.withLock { ensureSeededUnlocked() }
+        }
     }
 
-    suspend fun ensureSeeded() {
+    suspend fun ensureSeeded() = writeMutex.withLock {
+        ensureSeededUnlocked()
+    }
+
+    private suspend fun ensureSeededUnlocked() {
         if (dao.getProfileOnce() == null) {
             dao.upsertProfile(CareerProfileEntity())
         }
@@ -83,8 +92,8 @@ class CareerRepository(private val dao: PdgDao) {
         )
     }
 
-    suspend fun selectVehicle(vehicleId: String) {
-        ensureSeeded()
+    suspend fun selectVehicle(vehicleId: String) = writeMutex.withLock {
+        ensureSeededUnlocked()
         val v = dao.getVehicleOnce(vehicleId)
         if (v?.unlocked == true || vehicleId == VehicleCatalog.APEX_GT_R8.id) {
             val p = dao.getProfileOnce() ?: CareerProfileEntity()
@@ -92,27 +101,27 @@ class CareerRepository(private val dao: PdgDao) {
         }
     }
 
-    suspend fun unlockVehicle(spec: VehicleSpec): Boolean {
-        ensureSeeded()
+    suspend fun unlockVehicle(spec: VehicleSpec): Boolean = writeMutex.withLock {
+        ensureSeededUnlocked()
         val p = dao.getProfileOnce() ?: CareerProfileEntity()
         val existing = dao.getVehicleOnce(spec.id)
         if (existing?.unlocked == true) {
             dao.upsertProfile(p.copy(selectedVehicleId = spec.id))
-            return true
+            return@withLock true
         }
-        if (p.credits < spec.price) return false
+        if (p.credits < spec.price) return@withLock false
         dao.upsertProfile(p.copy(credits = p.credits - spec.price, selectedVehicleId = spec.id))
         dao.upsertVehicle(
             (existing ?: VehicleUnlockEntity(spec.id, unlocked = true)).copy(unlocked = true)
         )
-        return true
+        true
     }
 
-    suspend fun upgradeStat(vehicleId: String, stat: UpgradeStat): Boolean {
-        ensureSeeded()
-        val p = dao.getProfileOnce() ?: return false
-        val v = dao.getVehicleOnce(vehicleId) ?: return false
-        if (!v.unlocked) return false
+    suspend fun upgradeStat(vehicleId: String, stat: UpgradeStat): Boolean = writeMutex.withLock {
+        ensureSeededUnlocked()
+        val p = dao.getProfileOnce() ?: return@withLock false
+        val v = dao.getVehicleOnce(vehicleId) ?: return@withLock false
+        if (!v.unlocked) return@withLock false
 
         val currentLv = when (stat) {
             UpgradeStat.ENGINE -> v.engineLevel
@@ -120,9 +129,9 @@ class CareerRepository(private val dao: PdgDao) {
             UpgradeStat.HANDLING -> v.handlingLevel
             UpgradeStat.BRAKING -> v.brakingLevel
         }
-        if (currentLv >= 5) return false
+        if (currentLv >= 5) return@withLock false
         val cost = currentLv * 450
-        if (p.credits < cost) return false
+        if (p.credits < cost) return@withLock false
 
         val updated = when (stat) {
             UpgradeStat.ENGINE -> v.copy(engineLevel = currentLv + 1)
@@ -132,11 +141,11 @@ class CareerRepository(private val dao: PdgDao) {
         }
         dao.upsertProfile(p.copy(credits = p.credits - cost))
         dao.upsertVehicle(updated)
-        return true
+        true
     }
 
-    suspend fun recordFreeRoamProgress(distanceMeters: Float, driftPoints: Int, bonusCredits: Int) {
-        ensureSeeded()
+    suspend fun recordFreeRoamProgress(distanceMeters: Float, driftPoints: Int, bonusCredits: Int) = writeMutex.withLock {
+        ensureSeededUnlocked()
         val p = dao.getProfileOnce() ?: CareerProfileEntity()
         dao.upsertProfile(
             p.copy(
@@ -152,8 +161,8 @@ class CareerRepository(private val dao: PdgDao) {
         elapsedTimeSec: Float,
         driftScore: Int,
         distanceMeters: Float
-    ): MissionResultSummary {
-        ensureSeeded()
+    ): MissionResultSummary = writeMutex.withLock {
+        ensureSeededUnlocked()
         val p = dao.getProfileOnce() ?: CareerProfileEntity()
         val medal = when {
             elapsedTimeSec <= mission.goldTimeSec -> MedalTier.GOLD
@@ -201,7 +210,7 @@ class CareerRepository(private val dao: PdgDao) {
                 missionsCompleted = p.missionsCompleted + (if (prevClaimedRank == 0) 1 else 0)
             )
         )
-        return MissionResultSummary(
+        MissionResultSummary(
             mission = mission,
             success = true,
             elapsedTimeSec = elapsedTimeSec,

@@ -19,6 +19,8 @@ data class VehicleSpec(
     val modelScale: Float,
     val pivotOffsetY: Float,
     val hasRiggedWheels: Boolean,
+    val measuredWheelLayout: MeasuredWheelLayout? = null,
+    val isDaladalaLivery: Boolean = false,
     val wheelLimitationNote: String
 )
 
@@ -39,14 +41,16 @@ object VehicleCatalog {
         modelScale = 1.0f,
         pivotOffsetY = 0.0f,
         hasRiggedWheels = true,
-        wheelLimitationNote = "Supports separate Wheel_FL/FR/RL/RR and Steering_Wheel node animation."
+        measuredWheelLayout = null,
+        isDaladalaLivery = false,
+        wheelLimitationNote = "Uses native Wheel_FL/FR/RL/RR and Steering_Wheel GLB nodes."
     )
 
     val METRO_ANGKOT_GT = VehicleSpec(
         id = "angkot_minivan",
-        name = "Metro Angkot GT",
-        category = "Street Shuttle (Daladala Base)",
-        description = "Nimble urban commuter tuned for tight bus-stop loops and controlled street drifts across Dar districts.",
+        name = "Metro Daladala GT",
+        category = "Tanzanian Daladala Shuttle",
+        description = "Dar es Salaam commuter shuttle adapted non-destructively with coastal Daladala route livery and procedural wheel spinners.",
         assetRelativePath = "game/models/10_PUBLIC_TRANSPORT/angkot-minivan.glb",
         price = 1200,
         maxSpeedKmh = 158f,
@@ -58,7 +62,16 @@ object VehicleCatalog {
         modelScale = 2.15f,
         pivotOffsetY = 0.98f,
         hasRiggedWheels = false,
-        wheelLimitationNote = "Single-mesh GLB without separate wheel nodes; uses chassis pitch/roll visual suspension."
+        measuredWheelLayout = MeasuredWheelLayout(
+            frontZ = 0.511f,
+            rearZ = -0.559f,
+            trackHalfX = 0.415f,
+            centerY = -0.285f,
+            wheelRadius = 0.165f,
+            wheelThickness = 0.045f
+        ),
+        isDaladalaLivery = true,
+        wheelLimitationNote = "Single-mesh GLB (baked tires); procedural alloy wheel caps spin/steer at measured axle offsets + chassis pitch/roll."
     )
 
     val OBSIDIAN_V8_SUV = VehicleSpec(
@@ -77,7 +90,16 @@ object VehicleCatalog {
         modelScale = 2.35f,
         pivotOffsetY = 0.98f,
         hasRiggedWheels = false,
-        wheelLimitationNote = "Single-mesh GLB without separate wheel nodes; uses chassis pitch/roll visual suspension."
+        measuredWheelLayout = MeasuredWheelLayout(
+            frontZ = 0.582f,
+            rearZ = -0.533f,
+            trackHalfX = 0.425f,
+            centerY = -0.256f,
+            wheelRadius = 0.160f,
+            wheelThickness = 0.045f
+        ),
+        isDaladalaLivery = false,
+        wheelLimitationNote = "Single-mesh GLB (baked tires); procedural alloy wheel caps spin/steer at measured axle offsets + chassis pitch/roll."
     )
 
     val all: List<VehicleSpec> = listOf(APEX_GT_R8, METRO_ANGKOT_GT, OBSIDIAN_V8_SUV)

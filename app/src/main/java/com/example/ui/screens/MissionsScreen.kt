@@ -294,5 +294,5 @@ fun formatTimeSec(sec: Float?): String {
     val mins = totalCs / 6000
     val secs = (totalCs % 6000) / 100
     val cs = totalCs % 100
-    return String.format("%02d:%02d.%02d", mins, secs, cs)
+    return String.format(java.util.Locale.US, "%02d:%02d.%02d", mins, secs, cs)
 }

@@ -9,7 +9,9 @@ data class WorldPropPlacement(
     val scale: Float,
     val colliderHalfWidth: Float = 0f,
     val colliderHalfDepth: Float = 0f,
-    val isLowDetailOptional: Boolean = false
+    val isLowDetailOptional: Boolean = false,
+    val signNodePrefix: String? = null,
+    val signLocalOffsetX: Float = 0f
 )
 
 data class TrafficRouteNode(val x: Float, val z: Float)
@@ -187,12 +189,18 @@ object CityWorldLayout {
         )
     }
 
+    // Individual roadside signs isolated from traffic-sign-set.glb along left-hand approaches & crosswalks
     val trafficSigns: List<WorldPropPlacement> by lazy {
         listOf(
-            WorldPropPlacement("game/models/14_ROAD_SIGNS/traffic-sign-set.glb", -7.5f, 0.1f, -15f, 90f, 1.1f, isLowDetailOptional = true),
-            WorldPropPlacement("game/models/14_ROAD_SIGNS/traffic-sign-set.glb", 7.5f, 0.1f, 15f, 270f, 1.1f, isLowDetailOptional = true),
-            WorldPropPlacement("game/models/14_ROAD_SIGNS/traffic-sign-set.glb", -15f, 0.1f, 7.5f, 0f, 1.1f, isLowDetailOptional = true),
-            WorldPropPlacement("game/models/14_ROAD_SIGNS/traffic-sign-set.glb", 15f, 0.1f, -7.5f, 180f, 1.1f, isLowDetailOptional = true)
+            // Yield signs on left-hand intersection approaches
+            WorldPropPlacement("game/models/14_ROAD_SIGNS/traffic-sign-set.glb", 5.6f, 0.1f, -10.5f, 180f, 1.05f, isLowDetailOptional = true, signNodePrefix = "yield", signLocalOffsetX = 2.4f),
+            WorldPropPlacement("game/models/14_ROAD_SIGNS/traffic-sign-set.glb", -5.6f, 0.1f, 10.5f, 0f, 1.05f, isLowDetailOptional = true, signNodePrefix = "yield", signLocalOffsetX = 2.4f),
+            // Crossing sign beside pedestrian sidewalk routes
+            WorldPropPlacement("game/models/14_ROAD_SIGNS/traffic-sign-set.glb", -11.5f, 0.1f, -35.8f, 270f, 1.05f, isLowDetailOptional = true, signNodePrefix = "crossing", signLocalOffsetX = 0f),
+            WorldPropPlacement("game/models/14_ROAD_SIGNS/traffic-sign-set.glb", 11.5f, 0.1f, 35.8f, 90f, 1.05f, isLowDetailOptional = true, signNodePrefix = "crossing", signLocalOffsetX = 0f),
+            // Speed 30 sign along retail strip & No Parking near Daladala bus stop
+            WorldPropPlacement("game/models/14_ROAD_SIGNS/traffic-sign-set.glb", 13.5f, 0.1f, -35.8f, 270f, 1.05f, isLowDetailOptional = true, signNodePrefix = "speed30", signLocalOffsetX = 1.2f),
+            WorldPropPlacement("game/models/14_ROAD_SIGNS/traffic-sign-set.glb", -19.5f, 0.1f, 35.8f, 90f, 1.05f, isLowDetailOptional = true, signNodePrefix = "noparking", signLocalOffsetX = -2.4f)
         )
     }
 
@@ -207,7 +215,7 @@ object CityWorldLayout {
         PedestrianRoute("game/models/12_PEDESTRIANS/casual-walker.glb", "game/models/02_CHARACTERS/casual-man.glb", 14f, 33.5f, 31f, 33.5f, 1.35f, 1.0f, 0f)
     )
 
-    // Left-hand traffic (counter-clockwise outer loop keeps vehicles on left lane!)
+    // Left-hand traffic outer perimeter loop (+X = left when heading +Z; +Z = left when heading -X)
     val leftHandOuterLoop: List<TrafficRouteNode> = listOf(
         TrafficRouteNode(39.6f, -39.6f),
         TrafficRouteNode(-39.6f, -39.6f),
@@ -215,12 +223,15 @@ object CityWorldLayout {
         TrafficRouteNode(39.6f, 39.6f)
     )
 
+    // Left-hand traffic inner district loop strictly aligned to left lanes
     val leftHandInnerLoop: List<TrafficRouteNode> = listOf(
-        TrafficRouteNode(-2.2f, -39.6f),
-        TrafficRouteNode(-2.2f, 39.6f),
-        TrafficRouteNode(39.6f, 39.6f),
-        TrafficRouteNode(39.6f, 2.2f),
-        TrafficRouteNode(-39.6f, 2.2f),
-        TrafficRouteNode(-39.6f, -39.6f)
+        TrafficRouteNode(2.2f, -39.6f),   // heading +Z along x=0 -> left lane +2.2
+        TrafficRouteNode(2.2f, 39.6f),    // turns +X along z=+41.8 -> left lane +39.6
+        TrafficRouteNode(39.6f, 39.6f),   // turns -Z along x=+41.8 -> left lane +39.6
+        TrafficRouteNode(39.6f, 2.2f),    // turns -X along z=0 -> left lane +2.2
+        TrafficRouteNode(-39.6f, 2.2f),   // turns +Z along x=-41.8 -> left lane -39.6
+        TrafficRouteNode(-39.6f, 39.6f),
+        TrafficRouteNode(-2.2f, 39.6f),   // heading -Z along x=0 -> left lane -2.2
+        TrafficRouteNode(-2.2f, -39.6f)
     )
 }

@@ -1,0 +1,115 @@
+name: Android Debug APK
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-debug-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-debug-apk:
+    name: Test, Lint, and Build Debug APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK Platform 36 and Build Tools 36.0.0
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "platform-tools"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Ensure Gradle Wrapper and Debug Keystore
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --version
+          if [ ! -f debug.keystore ]; then
+            if [ -f debug.keystore.base64 ]; then
+              base64 -d debug.keystore.base64 > debug.keystore
+            else
+              keytool -genkeypair -v \
+                -keystore debug.keystore \
+                -storepass android \
+                -alias androiddebugkey \
+                -keypass android \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+            fi
+          fi
+
+      - name: Run Unit Tests, Lint, and Assemble Debug APK
+        run: |
+          ./gradlew --no-daemon --stacktrace clean :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+
+      - name: Verify Debug APK Integrity and Metadata
+        run: |
+          APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
+          OUT_DIR="app/build/outputs/apk/debug"
+          if [ ! -s "$APK_PATH" ]; then
+            echo "ERROR: $APK_PATH missing or empty"
+            exit 1
+          fi
+
+          unzip -tq "$APK_PATH"
+
+          BUILD_TOOLS_DIR="$ANDROID_HOME/build-tools/36.0.0"
+          "$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs "$APK_PATH"
+
+          BADGING="$("$BUILD_TOOLS_DIR/aapt2" dump badging "$APK_PATH")"
+          echo "$BADGING" | head -n 10
+          echo "$BADGING" | grep -q "name='com.aistudio.pdgracing.xmkqvr'"
+          echo "$BADGING" | grep -q "application-debuggable"
+
+          sha256sum "$APK_PATH" > "$OUT_DIR/app-debug.apk.sha256"
+          APK_SIZE_BYTES="$(wc -c < "$APK_PATH")"
+          {
+            echo "Project: PDG Racing"
+            echo "Package: com.aistudio.pdgracing.xmkqvr"
+            echo "Build Type: debug"
+            echo "Commit: ${GITHUB_SHA:-local}"
+            echo "APK Size Bytes: ${APK_SIZE_BYTES}"
+            echo "SHA-256: $(cut -d' ' -f1 "$OUT_DIR/app-debug.apk.sha256")"
+            echo "Timestamp UTC: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } > "$OUT_DIR/build-info.txt"
+          cat "$OUT_DIR/build-info.txt"
+
+      - name: Upload Debug APK Artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: PDG-Racing-Debug-APK
+          retention-days: 30
+          if-no-files-found: error
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/debug/app-debug.apk.sha256
+            app/build/outputs/apk/debug/build-info.txt
+            app/build/reports/lint-results-debug.html
+            app/build/reports/lint-results-debug.xml
+            app/build/reports/tests/testDebugUnitTest/
