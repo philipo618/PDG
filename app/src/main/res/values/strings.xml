@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PDG Racing</string>
+    <string name="tagline_subtitle">OPEN WORLD &amp; STREET MISSIONS</string>
+    <string name="action_free_roam">Free Roam</string>
+    <string name="action_missions">Missions</string>
+    <string name="action_garage">Garage</string>
+    <string name="action_settings">Settings</string>
+    <string name="action_drive_now">Drive Now</string>
+    <string name="action_resume">Resume</string>
+    <string name="action_restart">Restart</string>
+    <string name="action_exit_to_hub">Return to Hub</string>
+    <string name="hud_speed_unit">KM/H</string>
+    <string name="hud_nitro">NITRO</string>
+    <string name="hud_fuel">FUEL</string>
+    <string name="hud_drift">DRIFT</string>
+    <string name="hud_refuel_prompt">AT PETROL BAY • REFUELING</string>
+    <string name="loading_world">Loading 3D City &amp; Vehicles…</string>
+    <string name="error_world_fallback">3D Hardware Fallback Active</string>
+</resources>
