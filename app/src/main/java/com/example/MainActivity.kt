@@ -11,26 +11,43 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
-import com.example.data.model.MissionCatalog
-import com.example.ui.GameViewModel
-import com.example.ui.screens.DriveWorldScreen
+import com.example.game.missions.MissionCatalog
+import com.example.ui.PdgGameViewModel
+import com.example.ui.StringsL10n
+import com.example.ui.screens.AssetInspectorScreen
+import com.example.ui.screens.AssetLibraryScreen
+import com.example.ui.screens.DrivingScreen
 import com.example.ui.screens.GarageScreen
-import com.example.ui.screens.HomeHubScreen
+import com.example.ui.screens.MainMenuScreen
+import com.example.ui.screens.MissionsScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.SplashScreen
 import com.example.ui.theme.PdgTheme
 import kotlinx.serialization.Serializable
 
 @Serializable
-object HomeHubRoute
+object SplashRoute
 
 @Serializable
-data class DriveWorldRoute(val missionId: String)
+object MainMenuRoute
 
 @Serializable
 object GarageRoute
 
 @Serializable
+object MissionsRoute
+
+@Serializable
+data class DriveRoute(val missionId: String)
+
+@Serializable
 object SettingsRoute
+
+@Serializable
+object AssetLibraryRoute
+
+@Serializable
+data class AssetInspectorRoute(val assetId: String)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -39,82 +56,145 @@ class MainActivity : ComponentActivity() {
         setContent {
             PdgTheme {
                 val navController = rememberNavController()
-                val viewModel: GameViewModel = viewModel()
+                val viewModel: PdgGameViewModel = viewModel()
 
-                val careerState by viewModel.careerState.collectAsStateWithLifecycle()
+                val career by viewModel.careerState.collectAsStateWithLifecycle()
                 val settings by viewModel.settings.collectAsStateWithLifecycle()
-                val telemetry by viewModel.telemetry.collectAsStateWithLifecycle()
-                val missionProgress by viewModel.missionProgress.collectAsStateWithLifecycle()
-                val missionResult by viewModel.missionResult.collectAsStateWithLifecycle()
-                val loadProgress by viewModel.loadProgress.collectAsStateWithLifecycle()
-                val isWorldReady by viewModel.isWorldReady.collectAsStateWithLifecycle()
-                val isPaused by viewModel.isPaused.collectAsStateWithLifecycle()
-                val garageMessage by viewModel.garageMessage.collectAsStateWithLifecycle()
+                val manifestState by viewModel.manifestState.collectAsStateWithLifecycle()
+                val missionResult by viewModel.lastMissionResult.collectAsStateWithLifecycle()
+                val actionMessage by viewModel.actionMessage.collectAsStateWithLifecycle()
+                val strings = StringsL10n.forLang(settings.language)
 
                 NavHost(
                     navController = navController,
-                    startDestination = HomeHubRoute
+                    startDestination = SplashRoute
                 ) {
-                    composable<HomeHubRoute> {
-                        HomeHubScreen(
-                            careerState = careerState,
-                            onStartFreeRoam = {
-                                navController.navigate(DriveWorldRoute(MissionCatalog.FREE_ROAM.id))
-                            },
-                            onStartMission = { mission ->
-                                navController.navigate(DriveWorldRoute(mission.id))
-                            },
-                            onOpenGarage = {
-                                navController.navigate(GarageRoute)
-                            },
-                            onOpenSettings = {
-                                navController.navigate(SettingsRoute)
+                    composable<SplashRoute> {
+                        SplashScreen(
+                            strings = strings,
+                            onContinue = {
+                                navController.navigate(MainMenuRoute) {
+                                    popUpTo(SplashRoute) { inclusive = true }
+                                }
                             }
                         )
                     }
 
-                    composable<DriveWorldRoute> { backStackEntry ->
-                        val route = backStackEntry.toRoute<DriveWorldRoute>()
-                        DriveWorldScreen(
-                            missionId = route.missionId,
-                            viewModel = viewModel,
-                            careerState = careerState,
-                            settings = settings,
-                            telemetry = telemetry,
-                            missionProgress = missionProgress,
-                            missionResult = missionResult,
-                            loadProgress = loadProgress,
-                            isWorldReady = isWorldReady,
-                            isPaused = isPaused,
-                            onExitToHub = {
-                                navController.popBackStack(HomeHubRoute, inclusive = false)
+                    composable<MainMenuRoute> {
+                        MainMenuScreen(
+                            career = career,
+                            strings = strings,
+                            onCareerClick = {
+                                val nextMission = viewModel.nextCareerMission(career)
+                                viewModel.clearMissionResult()
+                                navController.navigate(DriveRoute(nextMission.id))
                             },
-                            onOpenSettings = {
+                            onFreeRoamClick = {
+                                viewModel.clearMissionResult()
+                                navController.navigate(DriveRoute(MissionCatalog.FREE_ROAM.id))
+                            },
+                            onGarageClick = {
+                                navController.navigate(GarageRoute)
+                            },
+                            onMissionsClick = {
+                                navController.navigate(MissionsRoute)
+                            },
+                            onSettingsClick = {
                                 navController.navigate(SettingsRoute)
+                            },
+                            onExitClick = {
+                                finish()
                             }
                         )
                     }
 
                     composable<GarageRoute> {
                         GarageScreen(
-                            careerState = careerState,
-                            garageMessage = garageMessage,
-                            onSelectOrUnlock = viewModel::selectOrUnlockVehicle,
-                            onUpgradeEngine = viewModel::upgradeEngine,
-                            onUpgradeNitro = viewModel::upgradeNitro,
-                            onClearMessage = viewModel::clearGarageMessage,
+                            career = career,
+                            settings = settings,
+                            strings = strings,
+                            actionMessage = actionMessage,
+                            onClearMessage = viewModel::clearActionMessage,
+                            onSelectVehicle = viewModel::selectVehicle,
+                            onUnlockVehicle = viewModel::unlockVehicle,
+                            onUpgradeStat = viewModel::upgradeStat,
                             onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable<MissionsRoute> {
+                        MissionsScreen(
+                            career = career,
+                            language = settings.language,
+                            strings = strings,
+                            onStartMission = { mission ->
+                                viewModel.clearMissionResult()
+                                navController.navigate(DriveRoute(mission.id))
+                            },
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable<DriveRoute> { backStackEntry ->
+                        val route = backStackEntry.toRoute<DriveRoute>()
+                        val hasNext = viewModel.getNextMission(route.missionId) != null
+                        DrivingScreen(
+                            missionId = route.missionId,
+                            career = career,
+                            settings = settings,
+                            strings = strings,
+                            audioEngine = viewModel.audioEngine,
+                            missionResult = missionResult,
+                            hasNextMission = hasNext,
+                            onMissionOutcome = viewModel::handleMissionOutcome,
+                            onFreeRoamCommit = viewModel::commitFreeRoamDistance,
+                            onCameraCyclePersist = viewModel::updateCameraMode,
+                            onClearResult = viewModel::clearMissionResult,
+                            onNavigateMission = { nextId ->
+                                navController.navigate(DriveRoute(nextId)) {
+                                    popUpTo(DriveRoute(route.missionId)) { inclusive = true }
+                                }
+                            },
+                            onReturnToGarage = {
+                                navController.navigate(GarageRoute) {
+                                    popUpTo(MainMenuRoute) { inclusive = false }
+                                }
+                            },
+                            onExitToMenu = {
+                                navController.popBackStack(MainMenuRoute, inclusive = false)
+                            }
                         )
                     }
 
                     composable<SettingsRoute> {
                         SettingsScreen(
                             settings = settings,
-                            onSteeringModeChange = viewModel::setSteeringMode,
-                            onCameraModeChange = viewModel::setCameraMode,
-                            onGraphicsQualityChange = viewModel::setGraphicsQuality,
-                            onShowMinimapChange = viewModel::setShowMinimap,
-                            onAutoAccelerateChange = viewModel::setAutoAccelerate,
+                            onSave = viewModel::saveSettings,
+                            onReset = viewModel::resetSettings,
+                            onOpenAssetLibrary = {
+                                navController.navigate(AssetLibraryRoute)
+                            },
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable<AssetLibraryRoute> {
+                        AssetLibraryScreen(
+                            manifestState = manifestState,
+                            strings = strings,
+                            onInspectAsset = { entry ->
+                                navController.navigate(AssetInspectorRoute(entry.id))
+                            },
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable<AssetInspectorRoute> { backStackEntry ->
+                        val route = backStackEntry.toRoute<AssetInspectorRoute>()
+                        val entry = viewModel.findAssetById(route.assetId)
+                        AssetInspectorScreen(
+                            entry = entry,
+                            settings = settings,
                             onBack = { navController.popBackStack() }
                         )
                     }

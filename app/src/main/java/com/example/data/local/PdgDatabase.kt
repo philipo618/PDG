@@ -27,7 +27,9 @@ data class VehicleUnlockEntity(
     @PrimaryKey val vehicleId: String,
     val unlocked: Boolean,
     val engineLevel: Int = 1,
-    val nitroLevel: Int = 1
+    val nitroLevel: Int = 1,
+    val handlingLevel: Int = 1,
+    val brakingLevel: Int = 1
 )
 
 @Entity(tableName = "mission_records")
@@ -35,7 +37,8 @@ data class MissionRecordEntity(
     @PrimaryKey val missionId: String,
     val bestTimeSec: Float?,
     val bestScore: Int,
-    val bestMedalRank: Int // 0=None, 1=Bronze, 2=Silver, 3=Gold
+    val bestMedalRank: Int, // 0=None, 1=Bronze, 2=Silver, 3=Gold
+    val rewardClaimedRank: Int = 0
 )
 
 @Dao
@@ -70,7 +73,7 @@ interface PdgDao {
 
 @Database(
     entities = [CareerProfileEntity::class, VehicleUnlockEntity::class, MissionRecordEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class PdgDatabase : RoomDatabase() {
@@ -86,7 +89,10 @@ abstract class PdgDatabase : RoomDatabase() {
                     context.applicationContext,
                     PdgDatabase::class.java,
                     "pdg_career.db"
-                ).build().also { INSTANCE = it }
+                )
+                    .fallbackToDestructiveMigration(dropAllTables = true)
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }

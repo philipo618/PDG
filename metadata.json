@@ -1,6 +1,6 @@
 {
   "name": "PDG Racing",
-  "description": "3D open-world driving and street racing missions game powered by real-time 3D city roads, vehicles, and landmarks.",
+  "description": "Realistic 3D Tanzanian car racing and mission-based urban driving game built with Kotlin, Jetpack Compose, and Google Filament.",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import android.view.SurfaceView
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,40 +9,41 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -53,46 +53,70 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.local.CareerState
-import com.example.data.model.VehicleCatalog
-import com.example.data.model.VehicleSpec
-import com.example.engine.FilamentGarageRenderer
+import com.example.data.local.GameSettings
+import com.example.data.local.UpgradeStat
+import com.example.data.local.VehicleUnlockEntity
+import com.example.game.rendering.GarageShowcaseRenderer
+import com.example.game.vehicle.VehicleCatalog
+import com.example.game.vehicle.VehicleSpec
+import com.example.ui.PdgUiStrings
 import com.example.ui.theme.CardBorderCarbon
 import com.example.ui.theme.ChampionshipGold
+import com.example.ui.theme.CrimsonAlert
 import com.example.ui.theme.DeepCarbon
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.ElevatedCarbon
 import com.example.ui.theme.EmeraldFuel
 import com.example.ui.theme.MidnightAsphalt
-import com.example.ui.theme.NitroCoral
+import com.example.ui.theme.RacingBlue
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
 @Composable
 fun GarageScreen(
-    careerState: CareerState,
-    garageMessage: String?,
-    onSelectOrUnlock: (VehicleSpec) -> Unit,
-    onUpgradeEngine: (String) -> Unit,
-    onUpgradeNitro: (String) -> Unit,
+    career: CareerState,
+    settings: GameSettings,
+    strings: PdgUiStrings,
+    actionMessage: String?,
     onClearMessage: () -> Unit,
+    onSelectVehicle: (String) -> Unit,
+    onUnlockVehicle: (VehicleSpec) -> Unit,
+    onUpgradeStat: (String, UpgradeStat) -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    var previewVehicle by remember { mutableStateOf(careerState.selectedVehicle) }
-    var rendererRef by remember { mutableStateOf<FilamentGarageRenderer?>(null) }
+    val vehicles = VehicleCatalog.all
+    var currentIdx by remember {
+        mutableIntStateOf(
+            vehicles.indexOfFirst { it.id == career.selectedVehicle.id }.coerceAtLeast(0)
+        )
+    }
+    val inspectedVehicle = vehicles[currentIdx]
+    val isUnlocked = career.unlockedVehicleIds.contains(inspectedVehicle.id)
+    val isSelected = career.selectedVehicle.id == inspectedVehicle.id
+    val upgrades = career.vehicleUpgrades[inspectedVehicle.id]
+        ?: VehicleUnlockEntity(inspectedVehicle.id, unlocked = isUnlocked)
+
+    var rendererRef by remember { mutableStateOf<GarageShowcaseRenderer?>(null) }
+    var isLoading3d by remember { mutableStateOf(true) }
+    var loadError by remember { mutableStateOf<String?>(null) }
 
     BackHandler(onBack = onBack)
 
-    LaunchedEffect(previewVehicle.id) {
-        rendererRef?.showVehicle(previewVehicle)
-        onClearMessage()
+    LaunchedEffect(inspectedVehicle.id, rendererRef) {
+        rendererRef?.showVehicle(inspectedVehicle)
+    }
+
+    LaunchedEffect(settings.graphicsQuality) {
+        rendererRef?.applyQuality(settings.graphicsQuality)
     }
 
     DisposableEffect(lifecycleOwner) {
@@ -111,30 +135,17 @@ fun GarageScreen(
         }
     }
 
-    val isUnlocked = careerState.unlockedVehicleIds.contains(previewVehicle.id)
-    val isEquipped = careerState.selectedVehicle.id == previewVehicle.id
-    val upgrade = careerState.vehicleUpgrades[previewVehicle.id]
-    val engineLv = upgrade?.engineLevel ?: 1
-    val nitroLv = upgrade?.nitroLevel ?: 1
-
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(MidnightAsphalt)
+            .safeDrawingPadding()
+            .padding(14.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 720.dp)
-                .align(Alignment.TopCenter)
-                .statusBarsPadding()
-                .navigationBarsPadding()
-        ) {
+        Column(modifier = Modifier.fillMaxSize()) {
             // Top Bar
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -150,302 +161,351 @@ fun GarageScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back to hub",
+                            contentDescription = strings.back,
                             tint = TextPrimary
                         )
                     }
                     Spacer(Modifier.width(12.dp))
-                    Column {
+                    Text(
+                        text = strings.garage.uppercase(),
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = TextPrimary
+                    )
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (actionMessage != null) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(ElevatedCarbon)
+                                .border(1.dp, ElectricCyan, RoundedCornerShape(14.dp))
+                                .clickable { onClearMessage() }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(text = actionMessage, style = MaterialTheme.typography.labelSmall, color = ElectricCyan)
+                        }
+                    }
+                    StatusChip(
+                        icon = Icons.Rounded.MonetizationOn,
+                        text = "$${career.credits}",
+                        accent = ChampionshipGold
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            // Landscape Split: Left 3D Turntable / Right Stats & Upgrades
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                // 3D Showroom Viewport
+                Box(
+                    modifier = Modifier
+                        .weight(1.25f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(DeepCarbon)
+                        .border(1.5.dp, CardBorderCarbon, RoundedCornerShape(20.dp))
+                        .pointerInput(Unit) {
+                            detectHorizontalDragGestures { change, dragAmount ->
+                                change.consume()
+                                rendererRef?.onDragDelta(dragAmount)
+                            }
+                        }
+                ) {
+                    AndroidView(
+                        modifier = Modifier.fillMaxSize(),
+                        factory = { ctx ->
+                            SurfaceView(ctx).also { sv ->
+                                val renderer = GarageShowcaseRenderer(
+                                    context = context,
+                                    surfaceView = sv,
+                                    onStatusChange = { loading, err ->
+                                        isLoading3d = loading
+                                        loadError = err
+                                    }
+                                )
+                                renderer.applyQuality(settings.graphicsQuality)
+                                renderer.onResume()
+                                rendererRef = renderer
+                                renderer.showVehicle(inspectedVehicle)
+                            }
+                        }
+                    )
+
+                    if (isLoading3d) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(MidnightAsphalt.copy(alpha = 0.65f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(color = ElectricCyan)
+                        }
+                    }
+
+                    if (loadError != null) {
                         Text(
-                            text = "3D GARAGE",
-                            style = MaterialTheme.typography.headlineMedium,
+                            text = loadError.orEmpty(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = CrimsonAlert,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .padding(16.dp)
+                        )
+                    }
+
+                    // Left / Right Car Switchers
+                    IconButton(
+                        onClick = { currentIdx = (currentIdx - 1 + vehicles.size) % vehicles.size },
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .padding(8.dp)
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(MidnightAsphalt.copy(alpha = 0.72f))
+                            .border(1.dp, CardBorderCarbon, CircleShape)
+                            .testTag("garage_prev_vehicle")
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Previous vehicle", tint = TextPrimary)
+                    }
+                    IconButton(
+                        onClick = { currentIdx = (currentIdx + 1) % vehicles.size },
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(8.dp)
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(MidnightAsphalt.copy(alpha = 0.72f))
+                            .border(1.dp, CardBorderCarbon, CircleShape)
+                            .testTag("garage_next_vehicle")
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Next vehicle", tint = TextPrimary)
+                    }
+
+                    // Vehicle Name Overlay
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .background(MidnightAsphalt.copy(alpha = 0.78f))
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = inspectedVehicle.name,
+                            style = MaterialTheme.typography.titleLarge,
                             color = TextPrimary
                         )
                         Text(
-                            text = "Drag vehicle to inspect",
+                            text = "${inspectedVehicle.category} • ${inspectedVehicle.wheelLimitationNote}",
                             style = MaterialTheme.typography.labelSmall,
                             color = ElectricCyan
                         )
                     }
                 }
 
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(DeepCarbon)
-                        .border(1.dp, ChampionshipGold.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
-                        .padding(horizontal = 12.dp, vertical = 7.dp)
-                ) {
-                    Text(
-                        text = "$${careerState.credits}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = ChampionshipGold
-                    )
-                }
-            }
-
-            // 3D Showroom Viewport
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(250.dp)
-                    .padding(horizontal = 16.dp)
-                    .clip(RoundedCornerShape(22.dp))
-                    .border(1.dp, CardBorderCarbon, RoundedCornerShape(22.dp))
-                    .pointerInput(Unit) {
-                        detectHorizontalDragGestures { change, dragAmount ->
-                            change.consume()
-                            rendererRef?.onDragDelta(dragAmount)
-                        }
-                    }
-            ) {
-                AndroidView(
-                    modifier = Modifier.fillMaxSize(),
-                    factory = { ctx ->
-                        SurfaceView(ctx).also { sv ->
-                            val r = FilamentGarageRenderer(context, sv)
-                            r.showVehicle(previewVehicle)
-                            r.onResume()
-                            rendererRef = r
-                        }
-                    }
-                )
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(12.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MidnightAsphalt.copy(alpha = 0.72f))
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = previewVehicle.category.uppercase(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ElectricCyan
-                    )
-                }
-            }
-
-            // Vehicle Selector Tabs
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                VehicleCatalog.all.forEach { spec ->
-                    val selected = spec.id == previewVehicle.id
-                    val owned = careerState.unlockedVehicleIds.contains(spec.id)
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (selected) NitroCoral else DeepCarbon)
-                            .border(
-                                1.dp,
-                                if (selected) NitroCoral else CardBorderCarbon,
-                                RoundedCornerShape(12.dp)
-                            )
-                            .clickable { previewVehicle = spec }
-                            .padding(vertical = 10.dp, horizontal = 8.dp)
-                            .testTag("garage_tab_${spec.id}"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            if (!owned) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Lock,
-                                    contentDescription = "Locked",
-                                    tint = ChampionshipGold,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(Modifier.width(4.dp))
-                            }
-                            Text(
-                                text = spec.name.substringBefore(" "),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = TextPrimary
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Details, Stats & Tuning Scrollable Card
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp)
-            ) {
+                // Right Stats, Upgrades & Select Panel
                 Column(
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .weight(1f)
+                        .fillMaxHeight()
                         .clip(RoundedCornerShape(20.dp))
                         .background(DeepCarbon)
-                        .border(1.dp, CardBorderCarbon, RoundedCornerShape(20.dp))
-                        .padding(16.dp)
+                        .border(1.5.dp, CardBorderCarbon, RoundedCornerShape(20.dp))
+                        .padding(14.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = previewVehicle.name,
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = TextPrimary
+                            text = inspectedVehicle.description,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextSecondary
                         )
-                        if (isEquipped) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CheckCircle,
-                                    contentDescription = "Equipped",
-                                    tint = EmeraldFuel,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text(
-                                    text = "EQUIPPED",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = EmeraldFuel
-                                )
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = previewVehicle.description,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary
-                    )
-                    Spacer(Modifier.height(14.dp))
 
-                    val speedRatio = ((previewVehicle.maxSpeedKmh * (1f + (engineLv - 1) * 0.08f)) / 260f).coerceIn(0f, 1f)
-                    val accelRatio = ((previewVehicle.acceleration * (1f + (engineLv - 1) * 0.08f)) / 34f).coerceIn(0f, 1f)
-                    val handlingRatio = (previewVehicle.handling / 3.5f).coerceIn(0f, 1f)
-                    val nitroRatio = ((previewVehicle.nitroPower * (1f + (nitroLv - 1) * 0.07f)) / 1.85f).coerceIn(0f, 1f)
+                        val speedNorm = ((inspectedVehicle.maxSpeedKmh * (1f + (upgrades.engineLevel - 1) * 0.065f)) / 270f).coerceIn(0f, 1f)
+                        val accelNorm = ((inspectedVehicle.acceleration * (1f + (upgrades.engineLevel - 1) * 0.09f)) / 36f).coerceIn(0f, 1f)
+                        val handNorm = ((inspectedVehicle.handling * (1f + (upgrades.handlingLevel - 1) * 0.07f)) / 4.2f).coerceIn(0f, 1f)
+                        val brakeNorm = ((inspectedVehicle.brakingPower * (1f + (upgrades.brakingLevel - 1) * 0.085f)) / 50f).coerceIn(0f, 1f)
 
-                    StatBarRow("TOP SPEED", "${(previewVehicle.maxSpeedKmh * (1f + (engineLv - 1) * 0.08f)).toInt()} km/h", speedRatio, NitroCoral)
-                    StatBarRow("ACCELERATION", "Lv.$engineLv", accelRatio, ElectricCyan)
-                    StatBarRow("HANDLING", "${String.format("%.1f", previewVehicle.handling)}G", handlingRatio, EmeraldFuel)
-                    StatBarRow("NITRO SURGE", "Lv.$nitroLv", nitroRatio, ChampionshipGold)
+                        StatProgressRow(strings.speed, speedNorm)
+                        StatProgressRow(strings.acceleration, accelNorm)
+                        StatProgressRow(strings.handling, handNorm)
+                        StatProgressRow(strings.braking, brakeNorm)
 
-                    if (isUnlocked) {
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(4.dp))
+
+                        Text(
+                            text = strings.upgrade.uppercase(),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = ElectricCyan
+                        )
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            val engCost = engineLv * 450
-                            OutlinedButton(
-                                onClick = { onUpgradeEngine(previewVehicle.id) },
-                                enabled = engineLv < 5,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("upgrade_engine_button"),
-                                contentPadding = PaddingValues(horizontal = 8.dp),
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Icon(Icons.Rounded.Speed, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = if (engineLv >= 5) "ENGINE MAX" else "ENGINE $$engCost",
-                                    style = MaterialTheme.typography.labelSmall
-                                )
-                            }
-
-                            val nitCost = nitroLv * 400
-                            OutlinedButton(
-                                onClick = { onUpgradeNitro(previewVehicle.id) },
-                                enabled = nitroLv < 5,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("upgrade_nitro_button"),
-                                contentPadding = PaddingValues(horizontal = 8.dp),
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = if (nitroLv >= 5) "NITRO MAX" else "NITRO $$nitCost",
-                                    style = MaterialTheme.typography.labelSmall
-                                )
-                            }
+                            UpgradeTile(
+                                title = "Engine",
+                                level = upgrades.engineLevel,
+                                enabled = isUnlocked,
+                                strings = strings,
+                                modifier = Modifier.weight(1f),
+                                testTag = "upgrade_engine_button",
+                                onClick = { onUpgradeStat(inspectedVehicle.id, UpgradeStat.ENGINE) }
+                            )
+                            UpgradeTile(
+                                title = "Nitro",
+                                level = upgrades.nitroLevel,
+                                enabled = isUnlocked,
+                                strings = strings,
+                                modifier = Modifier.weight(1f),
+                                testTag = "upgrade_nitro_button",
+                                onClick = { onUpgradeStat(inspectedVehicle.id, UpgradeStat.NITRO) }
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            UpgradeTile(
+                                title = strings.handling,
+                                level = upgrades.handlingLevel,
+                                enabled = isUnlocked,
+                                strings = strings,
+                                modifier = Modifier.weight(1f),
+                                testTag = "upgrade_handling_button",
+                                onClick = { onUpgradeStat(inspectedVehicle.id, UpgradeStat.HANDLING) }
+                            )
+                            UpgradeTile(
+                                title = strings.braking,
+                                level = upgrades.brakingLevel,
+                                enabled = isUnlocked,
+                                strings = strings,
+                                modifier = Modifier.weight(1f),
+                                testTag = "upgrade_braking_button",
+                                onClick = { onUpgradeStat(inspectedVehicle.id, UpgradeStat.BRAKING) }
+                            )
                         }
                     }
-                }
 
-                AnimatedVisibility(visible = garageMessage != null) {
-                    Text(
-                        text = garageMessage.orEmpty(),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = ElectricCyan,
-                        modifier = Modifier.padding(top = 10.dp, start = 4.dp)
-                    )
-                }
+                    Spacer(Modifier.height(10.dp))
 
-                Spacer(Modifier.height(14.dp))
-
-                Button(
-                    onClick = { onSelectOrUnlock(previewVehicle) },
-                    enabled = !isEquipped,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .testTag("garage_primary_action"),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isUnlocked) ElectricCyan else NitroCoral,
-                        contentColor = MidnightAsphalt
-                    ),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Text(
-                        text = when {
-                            isEquipped -> "CURRENTLY SELECTED"
-                            isUnlocked -> "SELECT VEHICLE"
-                            else -> "UNLOCK FOR $${previewVehicle.price}"
+                    Button(
+                        onClick = {
+                            if (isUnlocked) onSelectVehicle(inspectedVehicle.id)
+                            else onUnlockVehicle(inspectedVehicle)
                         },
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (isEquipped) TextSecondary else if (isUnlocked) MidnightAsphalt else TextPrimary
-                    )
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = when {
+                                isSelected -> RacingBlue
+                                isUnlocked -> EmeraldFuel
+                                else -> ChampionshipGold
+                            },
+                            contentColor = if (isUnlocked) TextPrimary else MidnightAsphalt
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("garage_select_button")
+                    ) {
+                        Icon(
+                            imageVector = when {
+                                isUnlocked -> Icons.Rounded.Check
+                                else -> Icons.Rounded.Lock
+                            },
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = when {
+                                isSelected -> strings.selected
+                                isUnlocked -> strings.select
+                                else -> "${strings.unlock} ($${inspectedVehicle.price})"
+                            },
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
                 }
-
-                Spacer(Modifier.height(18.dp))
             }
         }
     }
 }
 
 @Composable
-private fun StatBarRow(
-    label: String,
-    valueText: String,
-    progress: Float,
-    color: androidx.compose.ui.graphics.Color
-) {
-    Column(modifier = Modifier.padding(vertical = 4.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(text = label, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
-            Text(text = valueText, style = MaterialTheme.typography.labelSmall, color = color)
-        }
-        Spacer(Modifier.height(4.dp))
+private fun StatProgressRow(label: String, progress: Float) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = TextPrimary,
+            modifier = Modifier.width(96.dp)
+        )
         LinearProgressIndicator(
             progress = { progress },
             modifier = Modifier
-                .fillMaxWidth()
-                .height(7.dp)
+                .weight(1f)
+                .height(8.dp)
                 .clip(RoundedCornerShape(4.dp)),
-            color = color,
+            color = ChampionshipGold,
             trackColor = ElevatedCarbon
+        )
+    }
+}
+
+@Composable
+private fun UpgradeTile(
+    title: String,
+    level: Int,
+    enabled: Boolean,
+    strings: PdgUiStrings,
+    modifier: Modifier = Modifier,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    val cost = level * 450
+    val maxed = level >= 5
+    Row(
+        modifier = modifier
+            .height(48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(ElevatedCarbon)
+            .border(1.dp, if (enabled && !maxed) RacingBlue.copy(alpha = 0.6f) else CardBorderCarbon, RoundedCornerShape(12.dp))
+            .clickable(enabled = enabled && !maxed, onClick = onClick)
+            .padding(horizontal = 10.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Build, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(6.dp))
+            Column {
+                Text(text = title, style = MaterialTheme.typography.labelSmall, color = TextPrimary)
+                Text(text = "Lv.$level/5", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+            }
+        }
+        Text(
+            text = if (maxed) strings.maxLevel else "$$cost",
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+            color = if (maxed) EmeraldFuel else ChampionshipGold
         )
     }
 }

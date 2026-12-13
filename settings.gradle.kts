@@ -19,5 +19,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "PDG Racing"
+rootProject.name = "PDG"
 include(":app")

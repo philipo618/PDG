@@ -1,9 +1,16 @@
-# PDG Racing (Android)
+# PDG
 
-An open-world 3D driving and street racing missions game for Android built with **Kotlin**, **Jetpack Compose (Material 3)**, **Google Filament**, **Room**, and **DataStore**.
+**PDG** is a native Android 3D car racing and mission-based urban driving game inspired by Tanzanian city streets, built with **Kotlin**, **Jetpack Compose (Material 3)**, **Gradle Kotlin DSL**, and **Google Filament**.
 
-## Features
-- **3D Open-World City**: Seamless road grid, 4-way intersections, petrol stations, retail storefronts, bus-stop shelters, palm trees, street lights, traffic lights, traffic signs, AI traffic vehicles, and animated pedestrians rendered from the bundled `.glb` assets in `app/src/main/assets/models/`.
-- **Free Roam & 5 Street Missions**: Boulevard Sprint, Apex Intersection Duel, Angkot Commuter Run, Express Shop Courier, and Intersection Drift Showdown with Gold/Silver/Bronze medals.
-- **3D Garage & Tuning**: Interactive turntable showcase for `Apex GT-R8`, `Metro Angkot GT`, and `Obsidian V8 SUV` with engine and nitro upgrades.
-- **Controls & Career Persistence**: Dual-thumb touch steering or steering slider, 3 camera angles, live city minimap, and Room/DataStore persistence.
+## Project Documentation
+- [Project Overview](docs/PROJECT_OVERVIEW.md)
+- [Asset Inventory](docs/ASSET_INVENTORY.md)
+- [Asset Licenses](docs/ASSET_LICENSES.md)
+- [Game Architecture](docs/GAME_ARCHITECTURE.md)
+- [Development Roadmap](docs/DEVELOPMENT_ROADMAP.md)
+- [Technical Decisions](docs/TECHNICAL_DECISIONS.md)
+
+## Structure
+- `app/src/main/assets/game/models/` — 14 audited `.glb` assets organized into categories `01_CARS` through `14_ROAD_SIGNS`.
+- `app/src/main/assets/game/config/asset_manifest.json` — Verified JSON manifest of all 3D assets.
+- `app/src/main/java/com/example/game/` — Modular game engine, Filament rendering, scene graph, camera, vehicle, arcade physics, controls, missions, and world management packages.

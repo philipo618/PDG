@@ -1,10 +1,10 @@
 package com.example.data.local
 
-import com.example.data.model.MedalTier
-import com.example.data.model.MissionCatalog
-import com.example.data.model.MissionSpec
-import com.example.data.model.VehicleCatalog
-import com.example.data.model.VehicleSpec
+import com.example.game.missions.MedalTier
+import com.example.game.missions.MissionCatalog
+import com.example.game.missions.MissionSpec
+import com.example.game.vehicle.VehicleCatalog
+import com.example.game.vehicle.VehicleSpec
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -14,14 +14,32 @@ import kotlinx.coroutines.launch
 
 data class CareerState(
     val credits: Int = 1500,
-    val selectedVehicle: VehicleSpec = VehicleCatalog.SUPER_CAR,
-    val unlockedVehicleIds: Set<String> = setOf(VehicleCatalog.SUPER_CAR.id),
+    val selectedVehicle: VehicleSpec = VehicleCatalog.APEX_GT_R8,
+    val unlockedVehicleIds: Set<String> = setOf(VehicleCatalog.APEX_GT_R8.id),
     val vehicleUpgrades: Map<String, VehicleUnlockEntity> = emptyMap(),
     val missionRecords: Map<String, MissionRecordEntity> = emptyMap(),
     val totalDistanceKm: Float = 0f,
     val totalDriftScore: Int = 0,
     val missionsCompleted: Int = 0
 )
+
+data class MissionResultSummary(
+    val mission: MissionSpec,
+    val success: Boolean,
+    val elapsedTimeSec: Float,
+    val medal: MedalTier,
+    val creditsEarned: Int,
+    val driftScore: Int,
+    val isNewRecord: Boolean,
+    val rewardAlreadyClaimedNote: Boolean
+)
+
+enum class UpgradeStat {
+    ENGINE,
+    NITRO,
+    HANDLING,
+    BRAKING
+}
 
 class CareerRepository(private val dao: PdgDao) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -30,7 +48,7 @@ class CareerRepository(private val dao: PdgDao) {
         scope.launch { ensureSeeded() }
     }
 
-    private suspend fun ensureSeeded() {
+    suspend fun ensureSeeded() {
         if (dao.getProfileOnce() == null) {
             dao.upsertProfile(CareerProfileEntity())
         }
@@ -39,9 +57,7 @@ class CareerRepository(private val dao: PdgDao) {
                 dao.upsertVehicle(
                     VehicleUnlockEntity(
                         vehicleId = spec.id,
-                        unlocked = spec.price == 0,
-                        engineLevel = 1,
-                        nitroLevel = 1
+                        unlocked = spec.price == 0
                     )
                 )
             }
@@ -54,7 +70,7 @@ class CareerRepository(private val dao: PdgDao) {
         dao.observeMissionRecords()
     ) { profile, vehicles, records ->
         val p = profile ?: CareerProfileEntity()
-        val unlockedIds = vehicles.filter { it.unlocked }.map { it.vehicleId }.toSet() + VehicleCatalog.SUPER_CAR.id
+        val unlockedIds = vehicles.filter { it.unlocked }.map { it.vehicleId }.toSet() + VehicleCatalog.APEX_GT_R8.id
         CareerState(
             credits = p.credits,
             selectedVehicle = VehicleCatalog.byId(p.selectedVehicleId),
@@ -70,7 +86,7 @@ class CareerRepository(private val dao: PdgDao) {
     suspend fun selectVehicle(vehicleId: String) {
         ensureSeeded()
         val v = dao.getVehicleOnce(vehicleId)
-        if (v?.unlocked == true || vehicleId == VehicleCatalog.SUPER_CAR.id) {
+        if (v?.unlocked == true || vehicleId == VehicleCatalog.APEX_GT_R8.id) {
             val p = dao.getProfileOnce() ?: CareerProfileEntity()
             dao.upsertProfile(p.copy(selectedVehicleId = vehicleId))
         }
@@ -92,27 +108,30 @@ class CareerRepository(private val dao: PdgDao) {
         return true
     }
 
-    suspend fun upgradeEngine(vehicleId: String): Boolean {
+    suspend fun upgradeStat(vehicleId: String, stat: UpgradeStat): Boolean {
         ensureSeeded()
         val p = dao.getProfileOnce() ?: return false
         val v = dao.getVehicleOnce(vehicleId) ?: return false
-        if (!v.unlocked || v.engineLevel >= 5) return false
-        val cost = v.engineLevel * 450
-        if (p.credits < cost) return false
-        dao.upsertProfile(p.copy(credits = p.credits - cost))
-        dao.upsertVehicle(v.copy(engineLevel = v.engineLevel + 1))
-        return true
-    }
+        if (!v.unlocked) return false
 
-    suspend fun upgradeNitro(vehicleId: String): Boolean {
-        ensureSeeded()
-        val p = dao.getProfileOnce() ?: return false
-        val v = dao.getVehicleOnce(vehicleId) ?: return false
-        if (!v.unlocked || v.nitroLevel >= 5) return false
-        val cost = v.nitroLevel * 400
+        val currentLv = when (stat) {
+            UpgradeStat.ENGINE -> v.engineLevel
+            UpgradeStat.NITRO -> v.nitroLevel
+            UpgradeStat.HANDLING -> v.handlingLevel
+            UpgradeStat.BRAKING -> v.brakingLevel
+        }
+        if (currentLv >= 5) return false
+        val cost = currentLv * 450
         if (p.credits < cost) return false
+
+        val updated = when (stat) {
+            UpgradeStat.ENGINE -> v.copy(engineLevel = currentLv + 1)
+            UpgradeStat.NITRO -> v.copy(nitroLevel = currentLv + 1)
+            UpgradeStat.HANDLING -> v.copy(handlingLevel = currentLv + 1)
+            UpgradeStat.BRAKING -> v.copy(brakingLevel = currentLv + 1)
+        }
         dao.upsertProfile(p.copy(credits = p.credits - cost))
-        dao.upsertVehicle(v.copy(nitroLevel = v.nitroLevel + 1))
+        dao.upsertVehicle(updated)
         return true
     }
 
@@ -141,18 +160,28 @@ class CareerRepository(private val dao: PdgDao) {
             elapsedTimeSec <= mission.silverTimeSec -> MedalTier.SILVER
             else -> MedalTier.BRONZE
         }
-        val medalBonus = when (medal) {
-            MedalTier.GOLD -> (mission.rewardCredits * 0.5f).toInt()
-            MedalTier.SILVER -> (mission.rewardCredits * 0.25f).toInt()
-            else -> 0
-        }
-        val driftBonus = (driftScore / 15)
-        val totalEarned = mission.rewardCredits + medalBonus + driftBonus
 
         val existing = dao.getMissionRecordOnce(mission.id)
+        val prevClaimedRank = existing?.rewardClaimedRank ?: 0
+
+        // Prevent duplicate reward farming: base mission reward paid once; upgrading medal unlocks tier bonus!
+        val tierTotal = { rank: Int ->
+            when (rank) {
+                3 -> (mission.rewardCredits * 1.5f).toInt()
+                2 -> (mission.rewardCredits * 1.25f).toInt()
+                1 -> mission.rewardCredits
+                else -> 0
+            }
+        }
+        val newlyEarnedTier = (tierTotal(medal.rank) - tierTotal(prevClaimedRank)).coerceAtLeast(0)
+        val driftBonus = if (newlyEarnedTier > 0) (driftScore / 15) else 0
+        val totalEarned = newlyEarnedTier + driftBonus
+        val alreadyClaimed = newlyEarnedTier == 0
+
         val isNewBestTime = existing?.bestTimeSec == null || elapsedTimeSec < existing.bestTimeSec
         val updatedBestTime = if (isNewBestTime) elapsedTimeSec else existing?.bestTimeSec
         val updatedMedal = maxOf(existing?.bestMedalRank ?: 0, medal.rank)
+        val updatedClaimedRank = maxOf(prevClaimedRank, medal.rank)
         val updatedBestScore = maxOf(existing?.bestScore ?: 0, driftScore)
 
         dao.upsertMissionRecord(
@@ -160,7 +189,8 @@ class CareerRepository(private val dao: PdgDao) {
                 missionId = mission.id,
                 bestTimeSec = updatedBestTime,
                 bestScore = updatedBestScore,
-                bestMedalRank = updatedMedal
+                bestMedalRank = updatedMedal,
+                rewardClaimedRank = updatedClaimedRank
             )
         )
         dao.upsertProfile(
@@ -168,7 +198,7 @@ class CareerRepository(private val dao: PdgDao) {
                 credits = p.credits + totalEarned,
                 totalDistanceMeters = p.totalDistanceMeters + distanceMeters,
                 totalDriftScore = p.totalDriftScore + driftScore,
-                missionsCompleted = p.missionsCompleted + 1
+                missionsCompleted = p.missionsCompleted + (if (prevClaimedRank == 0) 1 else 0)
             )
         )
         return MissionResultSummary(
@@ -178,21 +208,14 @@ class CareerRepository(private val dao: PdgDao) {
             medal = medal,
             creditsEarned = totalEarned,
             driftScore = driftScore,
-            isNewRecord = isNewBestTime
+            isNewRecord = isNewBestTime,
+            rewardAlreadyClaimedNote = alreadyClaimed
         )
     }
 
-    fun getTotalStars(records: Map<String, MissionRecordEntity>): Int {
-        return MissionCatalog.missions.sumOf { records[it.id]?.bestMedalRank ?: 0 }
+    fun getNextMission(currentMissionId: String): MissionSpec? {
+        val list = MissionCatalog.missions
+        val idx = list.indexOfFirst { it.id == currentMissionId }
+        return if (idx in 0 until list.lastIndex) list[idx + 1] else null
     }
 }
-
-data class MissionResultSummary(
-    val mission: MissionSpec,
-    val success: Boolean,
-    val elapsedTimeSec: Float,
-    val medal: MedalTier,
-    val creditsEarned: Int,
-    val driftScore: Int,
-    val isNewRecord: Boolean
-)

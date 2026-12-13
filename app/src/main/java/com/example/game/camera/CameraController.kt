@@ -1,0 +1,94 @@
+package com.example.game.camera
+
+import com.example.data.local.CameraViewMode
+import com.example.game.physics.VehiclePhysicsState
+import com.example.game.world.CityWorldLayout
+import com.google.android.filament.Camera
+import kotlin.math.cos
+import kotlin.math.min
+import kotlin.math.sin
+
+class CameraController {
+    private var camX = 0f
+    private var camY = 3.0f
+    private var camZ = -7.5f
+    private var initialized = false
+    private var orbitYawDeg = 35f
+
+    fun reset() {
+        initialized = false
+    }
+
+    fun updateFollowCamera(
+        camera: Camera,
+        target: VehiclePhysicsState,
+        mode: CameraViewMode,
+        dt: Float
+    ): Double {
+        val yawRad = Math.toRadians(target.yawDeg.toDouble()).toFloat()
+        val fwdX = sin(yawRad)
+        val fwdZ = cos(yawRad)
+        val speedNorm = (target.speedKmh / 220f).coerceIn(0f, 1f)
+        val nitroBoostFov = if (target.isNitroActive) 6.0 else 0.0
+
+        when (mode) {
+            CameraViewMode.CHASE, CameraViewMode.CLOSE_CHASE -> {
+                val baseDist = if (mode == CameraViewMode.CLOSE_CHASE) 5.5f else 7.6f
+                val baseHeight = if (mode == CameraViewMode.CLOSE_CHASE) 2.25f else 3.05f
+                val dist = baseDist + speedNorm * 0.9f
+                val limit = CityWorldLayout.WORLD_LIMIT + 10f
+                val desiredX = (target.x - fwdX * dist).coerceIn(-limit, limit)
+                val desiredZ = (target.z - fwdZ * dist).coerceIn(-limit, limit)
+
+                if (!initialized) {
+                    camX = desiredX
+                    camY = baseHeight
+                    camZ = desiredZ
+                    initialized = true
+                } else {
+                    val alpha = min(1f, 8.8f * dt)
+                    camX += (desiredX - camX) * alpha
+                    camY += (baseHeight - camY) * alpha
+                    camZ += (desiredZ - camZ) * alpha
+                }
+
+                camera.lookAt(
+                    camX.toDouble(), camY.toDouble(), camZ.toDouble(),
+                    (target.x + fwdX * 4.5f).toDouble(), 1.05, (target.z + fwdZ * 4.5f).toDouble(),
+                    0.0, 1.0, 0.0
+                )
+                return 46.0 + speedNorm * 8.0 + nitroBoostFov
+            }
+            CameraViewMode.HOOD -> {
+                camera.lookAt(
+                    (target.x + fwdX * 0.65f).toDouble(), 1.38, (target.z + fwdZ * 0.65f).toDouble(),
+                    (target.x + fwdX * 15f).toDouble(), 1.15, (target.z + fwdZ * 15f).toDouble(),
+                    0.0, 1.0, 0.0
+                )
+                return 52.0 + speedNorm * 6.0 + nitroBoostFov
+            }
+        }
+    }
+
+    fun updateOrbitCamera(
+        camera: Camera,
+        distance: Double = 4.6,
+        eyeHeight: Double = 1.65,
+        targetHeight: Double = 0.55
+    ) {
+        val rad = Math.toRadians(orbitYawDeg.toDouble())
+        camera.lookAt(
+            sin(rad) * distance, eyeHeight, cos(rad) * distance,
+            0.0, targetHeight, 0.0,
+            0.0, 1.0, 0.0
+        )
+    }
+
+    fun advanceAutoOrbit(dt: Float, speedDegPerSec: Float = 16f) {
+        orbitYawDeg = (orbitYawDeg + speedDegPerSec * dt) % 360f
+    }
+
+    fun addOrbitDrag(deltaX: Float) {
+        orbitYawDeg = (orbitYawDeg - deltaX * 0.45f) % 360f
+    }
+}
